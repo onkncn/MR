@@ -1708,6 +1708,7 @@ let headerHidden = false;
 
 if (screenShareVideoEl) {
     screenShareVideoEl.addEventListener('click', (e) => {
+        if (rcState === 'controlling') return; // RC (v2.67): 控制模式下点击转发给远端，不触发本地浮层
         if (e.target.closest('.screen-fullscreen-btn')) return;
         if (e.target.closest('.screen-play-overlay')) return;
         
@@ -3296,6 +3297,8 @@ function hideSelfScreenPreviewPauseBtn() {
 
 // BUGFIX: V1 停止观看屏幕共享（释放视频资源，降低占用，共享保持连接）
 function stopWatchingScreen() {
+    // RC (v2.67): 停止观看 → 若正在控制该共享者则释放控制
+    rcStopIfViewingChanged(null);
     // 清理浮窗
     if (minimizedThumb) {
         minimizedThumb.querySelector('video').srcObject = null;
@@ -3353,6 +3356,9 @@ function showOwnScreenShareStatus() {
 // 切换观看某人的屏幕共享
 function switchScreenView(targetUser) {
     if (!targetUser) return;
+
+    // RC (v2.67): 切换到观看其他人 → 结束对原共享者的控制/申请
+    rcStopIfViewingChanged(targetUser);
     
     const stream = screenStreams.get(targetUser);
     if (!stream) {
@@ -3688,6 +3694,9 @@ function clearChatMessages() {
 
 async function leaveChannel() {
     if (!currentChannel) return;
+
+    // RC (v2.67): 离开频道前重置远程控制状态（服务端会在 leave 时清理会话）
+    rcResetAll();
 
     if (screenSharing) {
         await stopScreenShare();
@@ -4725,7 +4734,7 @@ async function startScreenShare() {
             });
         }
         
-        socket.emit('screen-share-status', { user: userName, sharing: true });
+        socket.emit('screen-share-status', { user: userName, sharing: true, surface: rcShareSurfaceNow() });
         
         videoTracks[0].onended = () => {
             console.log('屏幕共享轨道结束');
@@ -5581,6 +5590,8 @@ socket.on('screen-share-status', (data) => {
         } else {
             // 对方停止共享，清理其屏幕流
             screenStreams.delete(data.user);
+            // RC (v2.67): 若正控制/申请该共享者 → 本地兜底重置（服务端也会发 ended）
+            if (rcState !== 'idle' && rcSharer === data.user) rcResetAll();
             updateScreenShareBar();
             if (viewingScreenOf === data.user) {
                 const otherSharers = Array.from(screenStreams.keys());
@@ -5595,6 +5606,644 @@ socket.on('screen-share-status', (data) => {
         }
     }
 });
+
+// =====================================================================
+// RC (v2.67): 远程控制 — 观看者申请 → 共享者同意 → 鼠标/键盘事件经
+// 服务端中继回共享者页面执行（仅当共享的是本应用标签页时坐标才映射得准）。
+// 控制端：rcState idle/requesting/controlling；共享端：rcControlledBy。
+// =====================================================================
+let rcState = 'idle';          // idle | requesting | controlling
+let rcSharer = null;           // 控制端/申请端：目标共享者
+let rcControlledBy = null;     // 共享端：正在控制我的用户
+let rcLastMoveSent = 0;
+let rcLastMove = { x: -1, y: -1 };
+let rcEls = null;
+let rcConsentFrom = null;      // 共享端待处理的申请者
+let rcConsentTimer = null;
+
+function rcShareSurfaceNow() {
+    try {
+        if (!screenStream) return '';
+        const track = screenStream.getVideoTracks()[0];
+        if (!track) return '';
+        const s = track.getSettings();
+        return (s && s.displaySurface) || '';
+    } catch (e) { return ''; }
+}
+
+function rcIsEditable(el) {
+    if (!el || !el.tagName) return false;
+    if (el.isContentEditable) return true;
+    if (el.tagName === 'TEXTAREA') return true;
+    if (el.tagName === 'INPUT') {
+        const t = (el.getAttribute('type') || 'text').toLowerCase();
+        return ['text', 'password', 'search', 'email', 'tel', 'url', 'number'].includes(t);
+    }
+    return false;
+}
+
+function rcIsLocalTyping() {
+    const a = document.activeElement;
+    return rcIsEditable(a);
+}
+
+// ---- UI 元素（懒创建一次） ----
+function rcEnsureUI() {
+    if (rcEls) return rcEls;
+    const wrapper = document.getElementById('screenShareVideo');
+    const els = {};
+
+    // 1) 悬浮在共享画面右上角的控制按钮（仅观看他人共享时显示）
+    const btn = document.createElement('button');
+    btn.id = 'remoteControlBtn';
+    btn.type = 'button';
+    btn.className = 'screen-remote-control-btn hidden';
+    btn.title = '申请远程控制';
+    btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"></rect><path d="M8 21h8M12 18v3"></path><path d="M7 9l3 3-3 3M13 15h4"></path></svg>';
+    btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        rcOnControlBtn();
+    });
+    els.controlBtn = btn;
+    if (wrapper) wrapper.appendChild(btn);
+
+    // 2) 控制端小工具条（申请中/控制中状态提示 + 取消/停止按钮）
+    const toolbar = document.createElement('div');
+    toolbar.id = 'rcToolbar';
+    toolbar.className = 'rc-toolbar hidden';
+    const tbText = document.createElement('span');
+    tbText.className = 'rc-toolbar-text';
+    const tbBtn = document.createElement('button');
+    tbBtn.type = 'button';
+    tbBtn.className = 'rc-toolbar-btn';
+    tbBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (rcState === 'requesting') rcCancelRequest();
+        else if (rcState === 'controlling') rcControllerStop();
+    });
+    toolbar.appendChild(tbText);
+    toolbar.appendChild(tbBtn);
+    els.toolbar = toolbar;
+    if (wrapper) wrapper.appendChild(toolbar);
+    els.toolbarText = tbText;
+    els.toolbarBtn = tbBtn;
+
+    // 3) 共享端顶部横幅（被控制中 + 收回控制按钮）
+    const banner = document.createElement('div');
+    banner.id = 'rcBanner';
+    banner.className = 'rc-banner hidden';
+    const bText = document.createElement('span');
+    bText.className = 'rc-banner-text';
+    const bBtn = document.createElement('button');
+    bBtn.type = 'button';
+    bBtn.className = 'rc-banner-btn';
+    bBtn.textContent = '收回控制';
+    bBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        rcSharerRevoke();
+    });
+    banner.appendChild(bText);
+    banner.appendChild(bBtn);
+    document.body.appendChild(banner);
+    els.banner = banner;
+    els.bannerText = bText;
+
+    // 4) 共享端远端光标（pointer-events:none，不拦截点击）
+    const cursor = document.createElement('div');
+    cursor.id = 'rcCursor';
+    cursor.className = 'rc-cursor hidden';
+    cursor.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="rgba(255,60,60,0.9)" stroke="white" stroke-width="1"><path d="M4 2l7 18 2.3-7.5L21 10 4 2z"></path></svg><span class="rc-cursor-label">控制中</span>';
+    document.body.appendChild(cursor);
+    els.cursor = cursor;
+
+    // 5) 共享端同意弹窗
+    const consent = document.createElement('div');
+    consent.id = 'rcConsentDialog';
+    consent.className = 'rc-consent hidden';
+    consent.innerHTML =
+        '<div class="rc-consent-box">' +
+        '  <div class="rc-consent-title">🔧 <span id="rcConsentName"></span> 想远程控制你的屏幕</div>' +
+        '  <div class="rc-consent-warn">⚠️ 对方将能看到并移动鼠标点击、输入文字。<br>仅当「共享的是本应用标签页」时操作才会作用于共享画面；若共享了其他窗口/整个屏幕，请点拒绝。</div>' +
+        '  <div class="rc-consent-actions">' +
+        '    <button type="button" id="rcConsentNo" class="rc-consent-btn rc-consent-no">拒绝</button>' +
+        '    <button type="button" id="rcConsentYes" class="rc-consent-btn rc-consent-yes">同意</button>' +
+        '  </div>' +
+        '</div>';
+    document.body.appendChild(consent);
+    els.consent = consent;
+    els.consentName = consent.querySelector('#rcConsentName');
+    consent.querySelector('#rcConsentNo').addEventListener('click', () => rcRespondConsent(false));
+    consent.querySelector('#rcConsentYes').addEventListener('click', () => rcRespondConsent(true));
+
+    rcEls = els;
+    return els;
+}
+
+// ---- 工具：短暂提示 ----
+function rcFlash(text, ms) {
+    const els = rcEnsureUI();
+    let tip = document.getElementById('rcFlashTip');
+    if (!tip) {
+        tip = document.createElement('div');
+        tip.id = 'rcFlashTip';
+        tip.className = 'rc-flash hidden';
+        document.body.appendChild(tip);
+    }
+    tip.textContent = text;
+    tip.classList.remove('hidden');
+    clearTimeout(tip._t);
+    tip._t = setTimeout(() => tip.classList.add('hidden'), ms || 2600);
+}
+
+// ---- 状态同步 ----
+function rcSyncUI() {
+    const els = rcEnsureUI();
+    const watchingOther = !!(viewingScreenOf && viewingScreenOf !== userName);
+
+    // 控制按钮：仅 idle 观看他人共享时显示（申请/控制中由工具栏承载）
+    if (watchingOther && rcState === 'idle') {
+        els.controlBtn.classList.remove('hidden');
+        els.controlBtn.title = '申请远程控制';
+        els.controlBtn.classList.remove('rc-requesting', 'rc-active');
+    } else {
+        els.controlBtn.classList.add('hidden');
+        els.controlBtn.classList.remove('rc-requesting', 'rc-active');
+    }
+
+    // 控制端工具栏
+    if (rcState === 'requesting' && rcSharer) {
+        els.toolbar.classList.remove('hidden');
+        els.toolbarText.textContent = `已请求控制 ${rcSharer}，等待同意…`;
+        els.toolbarBtn.textContent = '取消';
+    } else if (rcState === 'controlling' && rcSharer) {
+        els.toolbar.classList.remove('hidden');
+        els.toolbarText.textContent = `正在远程控制 ${rcSharer} 的屏幕`;
+        els.toolbarBtn.textContent = '停止控制';
+    } else {
+        els.toolbar.classList.add('hidden');
+    }
+
+    // 共享端横幅 + 光标
+    if (rcControlledBy) {
+        els.banner.classList.remove('hidden');
+        els.bannerText.textContent = `🔧 ${rcControlledBy} 正在远程控制你的屏幕`;
+    } else {
+        els.banner.classList.add('hidden');
+        els.cursor.classList.add('hidden');
+    }
+}
+
+function rcResetAll() {
+    rcState = 'idle';
+    rcSharer = null;
+    rcConsentFrom = null;
+    if (rcConsentTimer) { clearTimeout(rcConsentTimer); rcConsentTimer = null; }
+    rcHideConsent();
+    rcResetSharerLocal();
+    rcSyncUI();
+}
+
+// 共享端本地状态复位（不碰控制端 rcState）
+function rcResetSharerLocal() {
+    rcControlledBy = null;
+    const els = rcEls;
+    if (els) {
+        els.banner.classList.add('hidden');
+        els.cursor.classList.add('hidden');
+    }
+    rcSyncUI();
+}
+
+// 观看者切换到别的共享者/停止观看 → 若正在申请或控制则释放
+function rcStopIfViewingChanged(newTarget) {
+    if (rcState === 'idle' || !rcSharer) return;
+    if (newTarget && newTarget === rcSharer) return;
+    if (rcState === 'requesting') {
+        rcCancelRequest();
+    } else if (rcState === 'controlling') {
+        rcControllerStop();
+    }
+}
+
+// ---- 控制端操作 ----
+function rcOnControlBtn() {
+    if (rcState === 'requesting') return rcCancelRequest();
+    if (rcState === 'controlling') return rcControllerStop();
+    rcRequestControl();
+}
+
+function rcRequestControl() {
+    if (!currentChannel || !viewingScreenOf || viewingScreenOf === userName) return;
+    if (rcState !== 'idle') return;
+    const sharer = viewingScreenOf;
+    rcState = 'requesting';
+    rcSharer = sharer;
+    socket.emit('remote-control-request', { to: sharer });
+    rcFlash(`已向 ${sharer} 发出远程控制申请…`);
+    rcSyncUI();
+}
+
+function rcCancelRequest() {
+    if (rcState !== 'requesting' || !rcSharer) return;
+    socket.emit('remote-control-cancel-request', { to: rcSharer });
+    rcState = 'idle';
+    rcSharer = null;
+    rcFlash('已取消控制申请');
+    rcSyncUI();
+}
+
+function rcControllerStop() {
+    if (rcState !== 'controlling' || !rcSharer) return;
+    socket.emit('remote-control-stop', { to: rcSharer });
+    rcState = 'idle';
+    rcSharer = null;
+    rcSyncUI();
+    rcFlash('已释放远程控制');
+}
+
+function rcSendEv(ev) {
+    if (rcState !== 'controlling' || !rcSharer) return;
+    socket.emit('remote-control-event', { to: rcSharer, ev });
+}
+
+function rcActive() {
+    return rcState === 'controlling' && rcSharer && viewingScreenOf === rcSharer;
+}
+
+// 控制端坐标 → 视频画面内归一化坐标 (0~1)，剔除黑边
+function rcNormFromClient(cx, cy) {
+    const v = remoteScreenVideo;
+    if (!v || !v.getBoundingClientRect) return null;
+    const r = v.getBoundingClientRect();
+    if (!r.width || !r.height) return null;
+    const vw = v.videoWidth || 0;
+    const vh = v.videoHeight || 0;
+    let cw = r.width, ch = r.height, ox = 0, oy = 0;
+    if (vw && vh) {
+        const scale = Math.min(r.width / vw, r.height / vh);
+        cw = vw * scale;
+        ch = vh * scale;
+        ox = r.left + (r.width - cw) / 2;
+        oy = r.top + (r.height - ch) / 2;
+    }
+    const nx = (cx - ox) / cw;
+    const ny = (cy - oy) / ch;
+    if (nx < -0.02 || nx > 1.02 || ny < -0.02 || ny > 1.02) return null;
+    return { x: Math.min(1, Math.max(0, nx)), y: Math.min(1, Math.max(0, ny)) };
+}
+
+function rcOnOverlay(e) {
+    if (e && e.target && e.target.closest) {
+        return !!(e.target.closest('#remoteControlBtn, #rcToolbar, .rc-toolbar, .screen-fullscreen-btn, .screen-minimize-btn, .screen-stop-view-btn, .screen-orientation-btn'));
+    }
+    return false;
+}
+
+function rcCapturePointerMove(e) {
+    if (!rcActive() || rcOnOverlay(e)) return;
+    const now = Date.now();
+    if (now - rcLastMoveSent < 33) return; // ~30次/秒
+    const p = rcNormFromClient(e.clientX, e.clientY);
+    if (!p) return;
+    if (p.x === rcLastMove.x && p.y === rcLastMove.y) return;
+    rcLastMove = p;
+    rcLastMoveSent = now;
+    rcSendEv({ type: 'move', x: p.x, y: p.y });
+}
+
+function rcCapturePointerDown(e) {
+    if (!rcActive() || rcOnOverlay(e)) return;
+    const p = rcNormFromClient(e.clientX, e.clientY);
+    if (!p) return;
+    rcSendEv({ type: 'down', x: p.x, y: p.y, button: (typeof e.button === 'number') ? e.button : 0 });
+}
+
+function rcCapturePointerUp(e) {
+    if (!rcActive() || rcOnOverlay(e)) return;
+    const p = rcNormFromClient(e.clientX, e.clientY);
+    if (!p) return;
+    rcSendEv({ type: 'up', x: p.x, y: p.y, button: (typeof e.button === 'number') ? e.button : 0 });
+}
+
+function rcCaptureWheel(e) {
+    if (!rcActive() || rcOnOverlay(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const p = rcNormFromClient(e.clientX, e.clientY) || { x: 0.5, y: 0.5 };
+    rcSendEv({ type: 'wheel', x: p.x, y: p.y, deltaX: e.deltaX || 0, deltaY: e.deltaY || 0, deltaMode: e.deltaMode || 0, ctrlKey: !!e.ctrlKey });
+}
+
+function rcCaptureKeyDown(e) {
+    if (!rcActive()) return;
+    if (rcIsLocalTyping()) return; // 自己在输入框打字 → 不转发
+    e.stopPropagation(); // 控制模式下按键只作用于远端（本地不做 PTT 等）
+    rcSendEv({
+        type: 'keydown', key: e.key || '', code: e.code || '', keyCode: e.keyCode || 0,
+        ctrlKey: !!e.ctrlKey, altKey: !!e.altKey, shiftKey: !!e.shiftKey, metaKey: !!e.metaKey, repeat: !!e.repeat
+    });
+}
+
+function rcCaptureKeyUp(e) {
+    if (!rcActive()) return;
+    if (rcIsLocalTyping()) return;
+    e.stopPropagation();
+    rcSendEv({
+        type: 'keyup', key: e.key || '', code: e.code || '', keyCode: e.keyCode || 0,
+        ctrlKey: !!e.ctrlKey, altKey: !!e.altKey, shiftKey: !!e.shiftKey, metaKey: !!e.metaKey, repeat: false
+    });
+}
+
+// ---- 共享端：同意弹窗 ----
+function rcShowConsent(from) {
+    const els = rcEnsureUI();
+    if (rcControlledBy) return; // 已被控制时不重复弹（服务端也会拒绝新请求）
+    rcConsentFrom = from;
+    els.consentName.textContent = from;
+    els.consent.classList.remove('hidden');
+    // 20 秒内不响应自动消失（服务端同时间点自动作废）
+    if (rcConsentTimer) clearTimeout(rcConsentTimer);
+    rcConsentTimer = setTimeout(() => {
+        rcConsentFrom = null;
+        rcHideConsent();
+    }, 20000);
+}
+
+function rcHideConsent() {
+    if (rcConsentTimer) { clearTimeout(rcConsentTimer); rcConsentTimer = null; }
+    const els = rcEls;
+    if (els) els.consent.classList.add('hidden');
+}
+
+function rcRespondConsent(accepted) {
+    const from = rcConsentFrom;
+    rcConsentFrom = null;
+    rcHideConsent();
+    if (!from) return;
+    if (!accepted) {
+        socket.emit('remote-control-response', { to: from, accepted: false });
+        rcFlash(`已拒绝 ${from} 的控制申请`);
+        return;
+    }
+    if (!screenSharing) {
+        socket.emit('remote-control-response', { to: from, accepted: false });
+        rcFlash('已停止共享，无法授予控制');
+        return;
+    }
+    // 同意：先置本地“被控制”状态，再通知服务端
+    socket.emit('remote-control-response', { to: from, accepted: true });
+    rcControlledBy = from;
+    rcFlash(`${from} 正在控制你的屏幕，可随时点顶部「收回控制」`);
+    rcSyncUI();
+}
+
+function rcSharerRevoke() {
+    if (!rcControlledBy) return;
+    const ctl = rcControlledBy;
+    socket.emit('remote-control-stop', { to: ctl });
+    rcResetSharerLocal();
+    rcFlash('已收回远程控制');
+}
+
+// ---- 共享端：归一化坐标 → 页面 CSS 像素 ----
+function rcTargetPoint(nx, ny) {
+    const w = document.documentElement.clientWidth || window.innerWidth;
+    const h = document.documentElement.clientHeight || window.innerHeight;
+    return { x: Math.round(nx * w), y: Math.round(ny * h) };
+}
+
+function rcDispatchMouse(el, type, button) {
+    const opts = {
+        bubbles: true, cancelable: true, view: window,
+        clientX: 0, clientY: 0, screenX: 0, screenY: 0,
+        button: button || 0,
+        buttons: type === 'mousedown' ? ((button === 2) ? 2 : 1) : 0
+    };
+    try { el.dispatchEvent(new MouseEvent(type, opts)); } catch (e) {}
+}
+
+function rcRemoteClick(type, nx, ny, button) {
+    const pt = rcTargetPoint(nx, ny);
+    const el0 = document.elementFromPoint(pt.x, pt.y);
+    if (!el0) return;
+    // 不点中自己的悬浮件（光标 pointer-events:none 不会命中）
+    if (el0.closest && el0.closest('#rcToolbar, .rc-toolbar, #rcBanner, #rcConsentDialog, #remoteControlBtn, .screen-fullscreen-btn, .screen-minimize-btn, .screen-stop-view-btn, .screen-orientation-btn')) return;
+
+    if (type === 'down') {
+        rcDispatchMouse(el0, 'mousedown', button);
+        rcFocusAfterRemoteClick(el0);
+    } else if (type === 'up') {
+        rcDispatchMouse(el0, 'mouseup', button);
+        rcDispatchMouse(el0, 'click', button);
+    }
+}
+
+// 点击后焦点管理：点到输入类元素 → 聚焦（真实点击默认动作在非可信事件中不生效）
+function rcFocusAfterRemoteClick(el0) {
+    let n = el0;
+    while (n && n !== document.body) {
+        if (rcIsEditable(n)) {
+            try { n.focus({ preventScroll: true }); } catch (e) { try { n.focus(); } catch (e2) {} }
+            return;
+        }
+        n = n.parentElement;
+    }
+    const a = document.activeElement;
+    if (a && rcIsEditable(a)) { try { a.blur(); } catch (e) {} }
+}
+
+function rcFindScrollable(el) {
+    let n = el;
+    while (n && n !== document.body && n !== document.documentElement) {
+        const cs = window.getComputedStyle(n);
+        if ((cs.overflowY === 'auto' || cs.overflowY === 'scroll' || cs.overflowY === 'overlay') && n.scrollHeight > n.clientHeight + 1) return n;
+        n = n.parentElement;
+    }
+    return null;
+}
+
+function rcRemoteWheel(ev) {
+    const pt = (typeof ev.x === 'number' && typeof ev.y === 'number') ? rcTargetPoint(ev.x, ev.y) : null;
+    const under = pt ? document.elementFromPoint(pt.x, pt.y) : null;
+    const target = rcFindScrollable(under) || document.scrollingElement || document.documentElement;
+    if (!target) return;
+    const mult = ev.deltaMode === 1 ? 40 : (ev.deltaMode === 2 ? (window.innerHeight || 800) : 1);
+    // 非可信 WheelEvent 无默认滚动，手动滚动最接近的可滚动祖先
+    target.scrollTop += (ev.deltaY || 0) * mult;
+    target.scrollLeft += (ev.deltaX || 0) * mult;
+}
+
+function rcActiveEditable() {
+    const a = document.activeElement;
+    return (a && rcIsEditable(a)) ? a : null;
+}
+
+function rcInsertText(el, text) {
+    if (el.isContentEditable) {
+        try { el.focus(); document.execCommand('insertText', false, text); return; } catch (e) {}
+    }
+    const start = (el.selectionStart == null) ? (el.value || '').length : el.selectionStart;
+    const end = (el.selectionEnd == null) ? start : el.selectionEnd;
+    try { el.setRangeText(text, start, end, 'end'); } catch (e) { return; }
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+function rcBackspace(el) {
+    if (el.isContentEditable) {
+        try { document.execCommand('delete'); return; } catch (e) {}
+    }
+    const start = (el.selectionStart == null) ? (el.value || '').length : el.selectionStart;
+    const end = (el.selectionEnd == null) ? start : el.selectionEnd;
+    if (start === end && start > 0) {
+        try { el.setRangeText('', start - 1, end, 'end'); el.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
+    } else if (start !== end) {
+        try { el.setRangeText('', start, end, 'end'); el.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
+    }
+}
+
+function rcDeleteForward(el) {
+    if (el.isContentEditable) {
+        try { document.execCommand('forwardDelete'); return; } catch (e) {}
+    }
+    const start = (el.selectionStart == null) ? (el.value || '').length : el.selectionStart;
+    const end = (el.selectionEnd == null) ? start : el.selectionEnd;
+    if (start === end && start < (el.value || '').length) {
+        try { el.setRangeText('', start, end + 1, 'end'); el.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
+    } else if (start !== end) {
+        try { el.setRangeText('', start, end, 'end'); el.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
+    }
+}
+
+function rcRemoteKey(ev) {
+    const editable = rcActiveEditable();
+    const isDown = ev.type === 'keydown';
+    const key = ev.key || '';
+    const mods = { ctrlKey: !!ev.ctrlKey, altKey: !!ev.altKey, shiftKey: !!ev.shiftKey, metaKey: !!ev.metaKey };
+
+    if (editable && isDown) {
+        if (!mods.ctrlKey && !mods.metaKey && !mods.altKey) {
+            if (key === 'Backspace') { rcBackspace(editable); return; }
+            if (key === 'Delete') { rcDeleteForward(editable); return; }
+            if (key.length === 1) {
+                rcInsertText(editable, key); // 非可信按键无默认输入，手动插入
+                return;
+            }
+        }
+    }
+
+    // 其余按键照常派发给焦点元素（Enter/方向键/Escape 等页面监听器可响应）
+    const targetEl = editable || document.activeElement || document.body;
+    const evType = isDown ? 'keydown' : 'keyup';
+    const kOpts = Object.assign({
+        bubbles: true, cancelable: true, view: window,
+        key: key, code: ev.code || '', keyCode: ev.keyCode || 0, which: ev.keyCode || 0,
+        repeat: !!ev.repeat
+    }, mods);
+    try { targetEl.dispatchEvent(new KeyboardEvent(evType, kOpts)); } catch (e) {}
+}
+
+function rcHandleRemoteEvent(ev) {
+    if (!ev || !ev.type) return;
+    if (!rcControlledBy) return; // 双保险：本地无会话不执行（服务端已校验）
+    if (ev.type === 'move') {
+        if (typeof ev.x === 'number' && typeof ev.y === 'number') rcMoveCursor(ev.x, ev.y);
+        return;
+    }
+    if (ev.type === 'down' || ev.type === 'up') {
+        if (typeof ev.x === 'number' && typeof ev.y === 'number') rcRemoteClick(ev.type, ev.x, ev.y, ev.button);
+        return;
+    }
+    if (ev.type === 'wheel') { rcRemoteWheel(ev); return; }
+    if (ev.type === 'keydown' || ev.type === 'keyup') rcRemoteKey(ev);
+}
+
+function rcMoveCursor(nx, ny) {
+    const els = rcEls;
+    if (!els) return;
+    if (!rcControlledBy) return;
+    const pt = rcTargetPoint(nx, ny);
+    els.cursor.style.left = pt.x + 'px';
+    els.cursor.style.top = pt.y + 'px';
+    els.cursor.classList.remove('hidden');
+}
+
+// ---- 事件监听绑定 ----
+function rcInitUI() {
+    rcEnsureUI();
+    const wrapper = document.getElementById('screenShareVideo');
+    if (wrapper) {
+        wrapper.addEventListener('pointermove', rcCapturePointerMove, { passive: true });
+        wrapper.addEventListener('pointerdown', rcCapturePointerDown);
+        wrapper.addEventListener('pointerup', rcCapturePointerUp);
+        wrapper.addEventListener('wheel', rcCaptureWheel, { passive: false });
+    }
+    window.addEventListener('keydown', rcCaptureKeyDown, true);
+    window.addEventListener('keyup', rcCaptureKeyUp, true);
+
+    // 服务端事件
+    socket.on('remote-control-request', (data) => {
+        if (!data || !data.from) return;
+        console.log('收到远程控制申请:', data.from);
+        rcShowConsent(data.from);
+    });
+    socket.on('remote-control-request-cancelled', (data) => {
+        if (data && data.from === rcConsentFrom) {
+            rcConsentFrom = null;
+            rcHideConsent();
+            rcFlash(`${data.from} 取消了控制申请`);
+        }
+    });
+    socket.on('remote-control-denied', (data) => {
+        if (!data || !data.sharer) return;
+        if (rcState === 'requesting' && rcSharer === data.sharer) {
+            rcState = 'idle';
+            rcSharer = null;
+            rcSyncUI();
+            const reasons = {
+                declined: '对方拒绝了控制申请',
+                busy: '对方正忙或已有控制会话，申请被拒绝',
+                'not-sharing': '对方已停止共享，无法控制',
+                timeout: '对方未响应，控制申请已超时'
+            };
+            rcFlash(reasons[data.reason] || ('控制申请被拒绝: ' + data.reason), 3500);
+        }
+    });
+    socket.on('remote-control-started', (data) => {
+        if (!data || !data.sharer) return;
+        if (rcState !== 'requesting') return;
+        if (rcSharer !== data.sharer) {
+            // 观看目标变化等边缘情况：本地先复位
+            rcState = 'idle';
+            rcSharer = null;
+            return;
+        }
+        rcState = 'controlling';
+        rcLastMove = { x: -1, y: -1 };
+        rcFlash(`🎮 已获得 ${data.sharer} 的屏幕控制权`);
+        rcSyncUI();
+    });
+    socket.on('remote-control-ended', (data) => {
+        if (!data) return;
+        if (data.controller === userName && rcState !== 'idle' && rcSharer === data.sharer) {
+            rcState = 'idle';
+            rcSharer = null;
+            rcFlash('远程控制已结束', 2200);
+            rcSyncUI();
+        }
+        if (data.sharer === userName && rcControlledBy) {
+            rcResetSharerLocal();
+            rcFlash('远程控制已结束', 2200);
+        }
+    });
+    socket.on('remote-control-event', (data) => {
+        if (!data) return;
+        if (data.sharer !== userName) return;
+        rcHandleRemoteEvent(data);
+    });
+
+    rcSyncUI();
+}
+
+rcInitUI();
 
 socket.on('chat-message', (data) => {
     addChatMessage(data);

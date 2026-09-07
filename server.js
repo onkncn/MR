@@ -78,6 +78,12 @@ app.post('/api/nuke', (req, res) => {
   channelMessages.clear();
   joinTimers.clear();
   screenShareStatus.clear();
+  screenShareSurface.clear();
+  for (const [chId, pendMap] of remoteControlPending) {
+    for (const [, p] of pendMap) clearTimeout(p.timer);
+  }
+  remoteControlPending.clear();
+  remoteControlSessions.clear();
   mutedUsers.clear();
   typingUsers.clear();
   activeUsernames.clear();
@@ -174,6 +180,10 @@ const joinTimers = new Map();  // channelId -> Map<userId, joinTimestamp>
 const deleteTimers = new Map(); // channelId -> timeout handle
 const typingUsers = new Map(); // channelId -> Map<userId, timeout>
 const userIps = new Map(); // userId -> ip
+// RC (v2.67): 远程控制状态
+const screenShareSurface = new Map();    // channelId -> Map<userId, 'browser'|'window'|'monitor'|''>
+const remoteControlSessions = new Map(); // channelId -> Map<sharerName, controllerName>
+const remoteControlPending = new Map();  // channelId -> Map<sharerName, { controller, timer }>
 const MAX_MESSAGES = 200; // 每频道最多存储消息数
 const MAX_TEXT_MESSAGE_LENGTH = 5000; // S6: 文本消息最大长度
 const MAX_DATA_MESSAGE_LENGTH = 100000; // S6: data URL 最大长度（图片/视频）
@@ -613,8 +623,180 @@ io.on('connection', (socket) => {
       const channelId = socket.currentChannel;
       if (!screenShareStatus.has(channelId)) screenShareStatus.set(channelId, new Map());
       screenShareStatus.get(channelId).set(socket.userId, !!data.sharing);
+      if (data.sharing) {
+        // RC (v2.67): 记录共享来源类型，用于判断远程控制是否可能生效
+        if (!screenShareSurface.has(channelId)) screenShareSurface.set(channelId, new Map());
+        screenShareSurface.get(channelId).set(socket.userId, typeof data.surface === 'string' ? data.surface : '');
+      } else {
+        if (screenShareSurface.has(channelId)) screenShareSurface.get(channelId).delete(socket.userId);
+        // RC (v2.67): 共享停止 → 结束该共享者的远程控制会话
+        if (remoteControlSessions.has(channelId) && remoteControlSessions.get(channelId).has(socket.username)) {
+          endRemoteControl(channelId, socket.username, 'share-stopped');
+        }
+      }
       socket.to(channelId).emit('screen-share-status', { user: socket.userId, sharing: data.sharing });
     }
+  });
+
+  // ====== RC (v2.67): 远程控制 ======
+
+  // 观看者 → 共享者：申请控制
+  socket.on('remote-control-request', (data) => {
+    if (!socket.username || !socket.currentChannel) return;
+    if (!data || typeof data.to !== 'string') return;
+    if (!checkRate(socket, 'rc-request', 10)) return;
+    const channelId = socket.currentChannel;
+    const sharer = data.to;
+    const controller = socket.username;
+    if (sharer === controller) return;
+    const channel = channels.get(channelId);
+    if (!channel || !channel.users.has(sharer)) return; // 不在同一频道
+
+    const chScreen = screenShareStatus.get(channelId);
+    const isSharing = chScreen && chScreen.get(sharer);
+    if (!isSharing) return socket.emit('remote-control-denied', { sharer, reason: 'not-sharing' });
+
+    // 纯网页只能操作共享的浏览器标签页；整屏/窗口共享无法注入事件
+    const surface = (screenShareSurface.get(channelId) || new Map()).get(sharer) || '';
+    if (surface === 'monitor' || surface === 'window') {
+      return socket.emit('remote-control-denied', { sharer, reason: 'surface' });
+    }
+
+    // 该共享者已有控制会话 / 已有待处理请求 → busy
+    const sessions = remoteControlSessions.get(channelId);
+    if (sessions && sessions.has(sharer)) {
+      return socket.emit('remote-control-denied', { sharer, reason: 'busy' });
+    }
+    if (sessions) {
+      for (const c of sessions.values()) {
+        if (c === controller) return socket.emit('remote-control-denied', { sharer, reason: 'busy' });
+      }
+    }
+    const pendings = remoteControlPending.get(channelId);
+    if (pendings && pendings.has(sharer)) {
+      return socket.emit('remote-control-denied', { sharer, reason: 'busy' });
+    }
+
+    const sharerSocket = findSocketByUsername(sharer);
+    if (!sharerSocket || sharerSocket.currentChannel !== channelId) {
+      return socket.emit('remote-control-denied', { sharer, reason: 'not-sharing' });
+    }
+
+    // 20 秒未响应自动作废
+    const timer = setTimeout(() => {
+      const p = remoteControlPending.get(channelId);
+      if (p && p.has(sharer)) {
+        p.delete(sharer);
+        if (p.size === 0) remoteControlPending.delete(channelId);
+        const ctlSocket = findSocketByUsername(controller);
+        if (ctlSocket && ctlSocket.currentChannel === channelId) {
+          ctlSocket.emit('remote-control-denied', { sharer, reason: 'timeout' });
+        }
+        const shSocket = findSocketByUsername(sharer);
+        if (shSocket && shSocket.currentChannel === channelId) {
+          shSocket.emit('remote-control-request-cancelled', { from: controller });
+        }
+      }
+    }, 20000);
+    if (!remoteControlPending.has(channelId)) remoteControlPending.set(channelId, new Map());
+    remoteControlPending.get(channelId).set(sharer, { controller, timer });
+
+    sharerSocket.emit('remote-control-request', { from: controller });
+  });
+
+  // 观看者 → 共享者：取消申请
+  socket.on('remote-control-cancel-request', (data) => {
+    if (!socket.username || !socket.currentChannel) return;
+    if (!data || typeof data.to !== 'string') return;
+    const channelId = socket.currentChannel;
+    const pendings = remoteControlPending.get(channelId);
+    const p = pendings && pendings.get(data.to);
+    if (!p || p.controller !== socket.username) return;
+    clearTimeout(p.timer);
+    pendings.delete(data.to);
+    if (pendings.size === 0) remoteControlPending.delete(channelId);
+    const shSocket = findSocketByUsername(data.to);
+    if (shSocket && shSocket.currentChannel === channelId) {
+      shSocket.emit('remote-control-request-cancelled', { from: socket.username });
+    }
+  });
+
+  // 共享者 → 服务端：同意/拒绝
+  socket.on('remote-control-response', (data) => {
+    if (!socket.username || !socket.currentChannel) return;
+    const data2 = data || {};
+    if (typeof data2.to !== 'string') return;
+    const channelId = socket.currentChannel;
+    const sharer = socket.username;
+    const controller = data2.to;
+    const pendings = remoteControlPending.get(channelId);
+    const p = pendings && pendings.get(sharer);
+    if (p) {
+      clearTimeout(p.timer);
+      pendings.delete(sharer);
+      if (pendings.size === 0) remoteControlPending.delete(channelId);
+    }
+
+    const chScreen = screenShareStatus.get(channelId);
+    const stillSharing = chScreen && chScreen.get(sharer);
+    const sessions = remoteControlSessions.get(channelId);
+    const already = sessions && sessions.get(sharer);
+    if (!data2.accepted || !stillSharing || (already && already !== controller)) {
+      if (data2.accepted && !stillSharing) {
+        const ctlSocket = findSocketByUsername(controller);
+        if (ctlSocket && ctlSocket.currentChannel === channelId) {
+          ctlSocket.emit('remote-control-denied', { sharer, reason: 'not-sharing' });
+        }
+      } else if (!data2.accepted && p) {
+        const ctlSocket = findSocketByUsername(controller);
+        if (ctlSocket && ctlSocket.currentChannel === channelId) {
+          ctlSocket.emit('remote-control-denied', { sharer, reason: 'declined' });
+        }
+      }
+      return;
+    }
+    if (already === controller) return; // 已存在同控制者会话（重复同意）无需重复建
+
+    if (!remoteControlSessions.has(channelId)) remoteControlSessions.set(channelId, new Map());
+    remoteControlSessions.get(channelId).set(sharer, controller);
+    console.log(`[RC] ${controller} 开始远程控制 ${sharer} 的屏幕 (频道 ${channelId})`);
+    const ctlSocket = findSocketByUsername(controller);
+    if (ctlSocket && ctlSocket.currentChannel === channelId) {
+      ctlSocket.emit('remote-control-started', { sharer, controller });
+    }
+  });
+
+  // 任一方停止（控制者释放 / 共享者收回）
+  socket.on('remote-control-stop', (data) => {
+    if (!socket.username || !socket.currentChannel) return;
+    const data2 = data || {};
+    if (typeof data2.to !== 'string') return;
+    const channelId = socket.currentChannel;
+    const sessions = remoteControlSessions.get(channelId);
+    const controller = sessions && sessions.get(data2.to);
+    if (controller === socket.username || data2.to === socket.username) {
+      endRemoteControl(channelId, data2.to, 'manual');
+    }
+  });
+
+  // 控制者 → 共享者：转发鼠标/键盘事件（服务端中继，不经频道广播）
+  socket.on('remote-control-event', (data) => {
+    if (!socket.username || !socket.currentChannel) return;
+    if (!data || typeof data.to !== 'string' || !data.ev || typeof data.ev !== 'object') return;
+    if (!checkRate(socket, 'rc-event', 300)) return;
+    const channelId = socket.currentChannel;
+    const sessions = remoteControlSessions.get(channelId);
+    if (!sessions || sessions.get(data.to) !== socket.username) return; // 只有当前控制者可发
+    const sharerSocket = findSocketByUsername(data.to);
+    if (!sharerSocket || sharerSocket.currentChannel !== channelId) return;
+
+    const ev = data.ev;
+    const allowedTypes = ['move', 'down', 'up', 'click', 'wheel', 'keydown', 'keyup'];
+    if (typeof ev.type !== 'string' || !allowedTypes.includes(ev.type)) return;
+    if (typeof ev.x === 'number' && (ev.x < -0.05 || ev.x > 1.05)) return;
+    if (typeof ev.y === 'number' && (ev.y < -0.05 || ev.y > 1.05)) return;
+    if (typeof ev.key === 'string' && ev.key.length > 32) return;
+    sharerSocket.emit('remote-control-event', Object.assign({ sharer: data.to, controller: socket.username }, ev));
   });
 
   socket.on('chat-message', (data) => {
@@ -848,6 +1030,20 @@ function deleteChannel(channelId, channel) {
   channels.delete(channelId);
   joinTimers.delete(channelId);
   screenShareStatus.delete(channelId);
+  screenShareSurface.delete(channelId);
+  // RC (v2.67): 频道删除 → 结束所有远程控制会话
+  const delSessions = remoteControlSessions.get(channelId);
+  if (delSessions) {
+    for (const sharerName of Array.from(delSessions.keys())) {
+      endRemoteControl(channelId, sharerName, 'channel-deleted');
+    }
+  }
+  remoteControlSessions.delete(channelId);
+  const delPendings = remoteControlPending.get(channelId);
+  if (delPendings) {
+    for (const [, p] of delPendings) clearTimeout(p.timer);
+  }
+  remoteControlPending.delete(channelId);
   mutedUsers.delete(channelId);
   channelMessages.delete(channelId);
   typingUsers.delete(channelId);
@@ -858,6 +1054,34 @@ function deleteChannel(channelId, channel) {
   saveChannels();
   saveMessages();
   io.emit('channel-deleted', channelId);
+}
+
+// RC (v2.67): 结束远程控制会话并通知双方（幂等）
+function endRemoteControl(channelId, sharer, reason) {
+  const sessions = remoteControlSessions.get(channelId);
+  if (!sessions || !sessions.has(sharer)) return;
+  const controller = sessions.get(sharer);
+  sessions.delete(sharer);
+  if (sessions.size === 0) remoteControlSessions.delete(channelId);
+
+  // 清掉残留的待处理请求（若有）
+  const pendings = remoteControlPending.get(channelId);
+  if (pendings && pendings.has(sharer)) {
+    clearTimeout(pendings.get(sharer).timer);
+    pendings.delete(sharer);
+    if (pendings.size === 0) remoteControlPending.delete(channelId);
+  }
+
+  const payload = { sharer, controller, reason };
+  const sharerSocket = findSocketByUsername(sharer);
+  if (sharerSocket && sharerSocket.currentChannel === channelId) {
+    sharerSocket.emit('remote-control-ended', payload);
+  }
+  const controllerSocket = findSocketByUsername(controller);
+  if (controllerSocket && controllerSocket.currentChannel === channelId) {
+    controllerSocket.emit('remote-control-ended', payload);
+  }
+  console.log(`[RC] ${controller} 对 ${sharer} 的控制已结束 (${reason})`);
 }
 
 function handleLeave(socket) {
@@ -904,6 +1128,26 @@ function handleLeave(socket) {
 
       channel.users.delete(userId);
       if (screenShareStatus.has(channelId)) screenShareStatus.get(channelId).delete(userId);
+      if (screenShareSurface.has(channelId)) screenShareSurface.get(channelId).delete(userId);
+      // RC (v2.67): 离开频道 → 共享者或控制者任一方离开都结束会话
+      const rcSessions = remoteControlSessions.get(channelId);
+      if (rcSessions) {
+        for (const sharerName of Array.from(rcSessions.keys())) {
+          if (sharerName === userId || rcSessions.get(sharerName) === userId) {
+            endRemoteControl(channelId, sharerName, 'leave');
+          }
+        }
+      }
+      const rcPendings = remoteControlPending.get(channelId);
+      if (rcPendings) {
+        for (const [sharerName, p] of Array.from(rcPendings)) {
+          if (sharerName === userId || p.controller === userId) {
+            clearTimeout(p.timer);
+            rcPendings.delete(sharerName);
+          }
+        }
+        if (rcPendings.size === 0) remoteControlPending.delete(channelId);
+      }
       // 清理输入状态
       if (typingUsers.has(channelId)) {
         const typeMap = typingUsers.get(channelId);

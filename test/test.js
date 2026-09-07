@@ -995,6 +995,142 @@ async function runTests() {
   } catch (e) { fail('聊天历史', e.message); }
 
   // ─────────────────────────────────────
+  // 27.5 远程控制 (RC, v2.67)
+  // ─────────────────────────────────────
+  section('🎮 27.5 远程控制');
+
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+  let rcChannelId;
+  try {
+    // 注意：Alice 前面用例已创建 5 个频道触发 5次/分钟 限流，改用 Bob 创建
+    const created = waitFor(bob, 'channel-created');
+    bob.emit('create-channel', { name: '远程控制测试', password: null });
+    const ch = await created;
+    rcChannelId = ch.id;
+    const ub = waitFor(bob, 'room-users');
+    bob.emit('join-channel', { channelId: rcChannelId });
+    await ub;
+    const ua = waitFor(alice, 'room-users');
+    alice.emit('join-channel', { channelId: rcChannelId });
+    await ua;
+    const uc = waitFor(charlie, 'room-users');
+    charlie.emit('join-channel', { channelId: rcChannelId });
+    await uc;
+    ok('RC 测试频道创建（Bob 房主），Alice/Bob/Charlie 全部加入');
+  } catch (e) { fail('RC 频道准备', e.message); }
+
+  try {
+    alice.emit('screen-share-status', { user: 'Alice', sharing: true, surface: 'browser' });
+    await sleep(200);
+    ok('Alice 标记共享中 (surface=browser)');
+  } catch (e) { fail('Alice 共享标记', e.message); }
+
+  // Bob 请求控制 → Alice 收到请求
+  try {
+    const reqP = waitFor(alice, 'remote-control-request');
+    bob.emit('remote-control-request', { to: 'Alice' });
+    const req = await reqP;
+    if (req && req.from === 'Bob') ok('Bob 的控制请求送达 Alice');
+    else fail('控制请求送达', `payload=${JSON.stringify(req)}`);
+  } catch (e) { fail('控制请求送达', e.message); }
+
+  // Alice 拒绝 → Bob 收到 denied
+  try {
+    const deniedP = waitFor(bob, 'remote-control-denied');
+    alice.emit('remote-control-response', { to: 'Bob', accepted: false });
+    const denied = await deniedP;
+    if (denied && denied.reason === 'declined') ok('Alice 拒绝 → Bob 收到 denied(declined)');
+    else fail('拒绝响应', `payload=${JSON.stringify(denied)}`);
+  } catch (e) { fail('拒绝响应', e.message); }
+
+  // 再次请求并同意 → Bob 收到 started
+  try {
+    const reqP = waitFor(alice, 'remote-control-request');
+    bob.emit('remote-control-request', { to: 'Alice' });
+    await reqP;
+    const startP = waitFor(bob, 'remote-control-started');
+    alice.emit('remote-control-response', { to: 'Bob', accepted: true });
+    const st = await startP;
+    if (st && st.sharer === 'Alice' && st.controller === 'Bob') ok('Alice 同意 → Bob 收到 started');
+    else fail('同意响应', `payload=${JSON.stringify(st)}`);
+  } catch (e) { fail('同意响应', e.message); }
+
+  // Bob 发控制事件 → Alice 收到（服务端中继）
+  try {
+    const evP = waitFor(alice, 'remote-control-event');
+    bob.emit('remote-control-event', { to: 'Alice', ev: { type: 'down', x: 0.5, y: 0.4, button: 0 } });
+    const ev = await evP;
+    if (ev && ev.type === 'down' && Math.abs(ev.x - 0.5) < 1e-9 && Math.abs(ev.y - 0.4) < 1e-9 && ev.controller === 'Bob' && ev.sharer === 'Alice') {
+      ok('控制事件经服务端中继到 Alice (down 0.5/0.4)');
+    } else {
+      fail('控制事件中继', `payload=${JSON.stringify(ev)}`);
+    }
+  } catch (e) { fail('控制事件中继', e.message); }
+
+  // 会话进行中 Charlie 再请求 → busy 拒绝且不打扰 Alice
+  try {
+    const deniedP = waitFor(charlie, 'remote-control-denied');
+    const noReq = noEvent(alice, 'remote-control-request');
+    charlie.emit('remote-control-request', { to: 'Alice' });
+    const denied = await deniedP;
+    const silent = await noReq;
+    if (denied && denied.reason === 'busy' && silent) ok('会话中 Charlie 请求 → busy 拒绝，Alice 无打扰');
+    else fail('busy 拒绝', `payload=${JSON.stringify(denied)}, alice静默=${silent}`);
+  } catch (e) { fail('busy 拒绝', e.message); }
+
+  // 非会话成员伪造事件 → Alice 收不到
+  try {
+    const noEv = noEvent(alice, 'remote-control-event', (d) => d && d.type === 'down', 800);
+    charlie.emit('remote-control-event', { to: 'Alice', ev: { type: 'down', x: 0.2, y: 0.2 } });
+    const silent = await noEv;
+    if (silent) ok('非控制者发事件被服务端拦截');
+    else fail('非控制者事件拦截', 'Charlie 的事件被转发给了 Alice');
+  } catch (e) { fail('非控制者事件拦截', e.message); }
+
+  // Bob 释放控制 → 双方收到 ended
+  try {
+    const endB = waitFor(bob, 'remote-control-ended');
+    const endA = waitFor(alice, 'remote-control-ended');
+    bob.emit('remote-control-stop', { to: 'Alice' });
+    const b = await endB;
+    const a = await endA;
+    if (b && a && b.sharer === 'Alice' && a.sharer === 'Alice') ok('Bob 停止控制 → 双方收到 ended');
+    else fail('停止控制', `bob=${JSON.stringify(b)}, alice=${JSON.stringify(a)}`);
+  } catch (e) { fail('停止控制', e.message); }
+
+  // 共享整个屏幕/窗口 → 拒绝 (surface)
+  try {
+    alice.emit('screen-share-status', { user: 'Alice', sharing: true, surface: 'monitor' });
+    await sleep(250);
+    const deniedP = waitFor(bob, 'remote-control-denied');
+    const noReq = noEvent(alice, 'remote-control-request', 800);
+    bob.emit('remote-control-request', { to: 'Alice' });
+    const denied = await deniedP;
+    const silent = await noReq;
+    if (denied && denied.reason === 'surface' && silent) ok('整屏/窗口共享 → surface 拒绝且不打扰 Alice');
+    else fail('surface 拒绝', `payload=${JSON.stringify(denied)}, alice静默=${silent}`);
+  } catch (e) { fail('surface 拒绝', e.message); }
+
+  // 共享者停止共享后请求 → not-sharing
+  try {
+    alice.emit('screen-share-status', { user: 'Alice', sharing: false });
+    await sleep(250);
+    const deniedP = waitFor(bob, 'remote-control-denied');
+    bob.emit('remote-control-request', { to: 'Alice' });
+    const denied = await deniedP;
+    if (denied && denied.reason === 'not-sharing') ok('停止共享后请求 → not-sharing 拒绝');
+    else fail('not-sharing 拒绝', `payload=${JSON.stringify(denied)}`);
+  } catch (e) { fail('not-sharing 拒绝', e.message); }
+
+  // 清理 RC 频道（Bob 房主删除）
+  try {
+    const removed = waitFor(bob, 'channel-removed');
+    bob.emit('delete-channel', rcChannelId);
+    await removed;
+    ok('RC 测试频道已清理');
+  } catch (e) { fail('RC 频道清理', e.message); }
+
+  // ─────────────────────────────────────
   // 28. 清理测试数据 & 断开
   // ─────────────────────────────────────
   section('🧹 28. 清理 & 断开');
@@ -1140,10 +1276,10 @@ async function runTests() {
     
     // index.html 缓存破坏版本号
     const html = fs.readFileSync(path.join(publicDir, 'index.html'), 'utf-8');
-    if (html.includes('app.js?v=56') && html.includes('style.css?v=46')) {
-      ok('缓存破坏: index.html app.js?v=56 + style.css?v=46');
+    if (html.includes('app.js?v=57') && html.includes('style.css?v=47')) {
+      ok('缓存破坏: index.html app.js?v=57 + style.css?v=47');
     } else {
-      fail('缓存破坏', 'app.js?v=56 / style.css?v=46 未找到');
+      fail('缓存破坏', 'app.js?v=57 / style.css?v=47 未找到');
     }
     
     // M16/M22 移动端控制栏自动隐藏：断点与 CSS 横屏 1024px 对齐
@@ -1484,11 +1620,11 @@ async function runTests() {
       fail('M33-2: 侧边栏修正', '未找到 M33 v2.27 规则');
     }
     
-    // M25-9: 缓存版本号递增（v2.66: style.css v46 / app.js v56）
-    if (m23Html.includes('app.js?v=56') && m23Html.includes('style.css?v=46')) {
-      ok('M25-9: 缓存破坏 v2.66 (app.js?v=56 + style.css?v=46)');
+    // M25-9: 缓存版本号递增（v2.67: style.css v47 / app.js v57）
+    if (m23Html.includes('app.js?v=57') && m23Html.includes('style.css?v=47')) {
+      ok('M25-9: 缓存破坏 v2.67 (app.js?v=57 + style.css?v=47)');
     } else {
-      fail('M25-9: 缓存版本', 'v56/v46 未找到');
+      fail('M25-9: 缓存版本', 'v57/v47 未找到');
     }
 
     // M71-1: 被@通知提醒（v2.66）— 消息高亮 + 标签 + 角标 + toast + 浏览器通知

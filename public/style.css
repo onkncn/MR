@@ -4232,3 +4232,233 @@ body {
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
     pointer-events: none;
 }
+
+/* ===== RC (v2.67): 远程控制 ===== */
+/* 申请控制按钮（共享画面右上角，跟随其它覆盖按钮样式） */
+.screen-remote-control-btn {
+    position: absolute;
+    top: 12px;
+    right: 220px;
+    width: 44px;
+    height: 44px;
+    background: rgba(0, 0, 0, 0.7);
+    border: none;
+    border-radius: 8px;
+    color: white;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.2s;
+    z-index: 7;
+}
+
+.screen-remote-control-btn:hover {
+    background: #5865f2;
+}
+
+.screen-remote-control-btn svg {
+    width: 22px;
+    height: 22px;
+}
+
+/* 控制端工具条（画面底部居中） */
+.rc-toolbar {
+    position: absolute;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: rgba(0, 0, 0, 0.78);
+    backdrop-filter: blur(6px);
+    color: #ffffff;
+    padding: 7px 12px;
+    border-radius: 22px;
+    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.4);
+    font-size: 13px;
+    z-index: 9;
+    max-width: calc(100% - 32px);
+}
+
+.rc-toolbar-text {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.rc-toolbar-btn {
+    border: none;
+    border-radius: 14px;
+    padding: 5px 12px;
+    background: #ed4245;
+    color: #ffffff;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+/* 共享端顶部横幅（被控制中） */
+.rc-banner {
+    position: fixed;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: rgba(237, 66, 69, 0.95);
+    color: #ffffff;
+    padding: 8px 14px;
+    border-radius: 20px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+    font-size: 13px;
+    font-weight: 600;
+    z-index: 2147483000;
+    max-width: calc(100vw - 24px);
+}
+
+.rc-banner-btn {
+    border: none;
+    border-radius: 12px;
+    padding: 4px 10px;
+    background: #ffffff;
+    color: #ed4245;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+/* 共享端远端光标 */
+.rc-cursor {
+    position: fixed;
+    left: 0;
+    top: 0;
+    pointer-events: none;
+    z-index: 2147483001;
+}
+
+.rc-cursor svg {
+    display: block;
+    transform: translate(-3px, -1px);
+}
+
+.rc-cursor-label {
+    position: absolute;
+    left: 16px;
+    top: 12px;
+    background: rgba(237, 66, 69, 0.9);
+    color: #ffffff;
+    font-size: 10px;
+    padding: 1px 6px;
+    border-radius: 8px;
+    white-space: nowrap;
+}
+
+/* 短暂提示 */
+.rc-flash {
+    position: fixed;
+    top: 64px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(0, 0, 0, 0.85);
+    color: #ffffff;
+    padding: 8px 16px;
+    border-radius: 18px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+    font-size: 13px;
+    z-index: 2147483002;
+    pointer-events: none;
+    max-width: calc(100vw - 32px);
+    text-align: center;
+}
+
+/* 共享端同意弹窗 */
+.rc-consent {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.55);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 2147483000;
+    padding: 16px;
+}
+
+.rc-consent-box {
+    width: min(92vw, 420px);
+    background: rgba(32, 34, 37, 0.98);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 14px;
+    padding: 20px;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+}
+
+.rc-consent-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: #ffffff;
+    margin-bottom: 12px;
+}
+
+.rc-consent-warn {
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: #f0b232;
+    background: rgba(240, 178, 50, 0.1);
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-bottom: 16px;
+}
+
+.rc-consent-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+}
+
+.rc-consent-btn {
+    border: none;
+    border-radius: 8px;
+    padding: 9px 18px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.rc-consent-no {
+    background: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+}
+
+.rc-consent-no:hover {
+    background: rgba(255, 255, 255, 0.2);
+}
+
+.rc-consent-yes {
+    background: #3ba55c;
+    color: #ffffff;
+}
+
+.rc-consent-yes:hover {
+    background: #2f8a4d;
+}
+
+@media (max-width: 768px) {
+    .screen-remote-control-btn {
+        right: 12px;
+        top: 64px;
+    }
+    .rc-banner {
+        top: 6px;
+        font-size: 12px;
+        padding: 6px 10px;
+    }
+    .rc-banner-btn {
+        font-size: 11px;
+        padding: 3px 8px;
+    }
+}
