@@ -3,8 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
+    <meta name="theme-color" content="#0f1217">
     <title>语音频道</title>
-    <link rel="stylesheet" href="style.css?v=47">
+    <link rel="stylesheet" href="style.css?v=e3e5e84a">
 </head>
 <body>
     <div id="lobby" class="lobby">
@@ -187,27 +188,28 @@
             </div>
             
             <div class="main-controls">
-                <div class="control-btn-wrapper">
+                <div class="control-btn-wrapper" id="micControlWrapper">
                     <button id="toggleAudioBtn" class="control-btn" title="麦克风">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
-                            <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <path d="M12 1a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+                            <path d="M19 10v1a7 7 0 0 1-14 0v-1"></path>
                             <line x1="12" y1="19" x2="12" y2="23"></line>
-                            <line x1="8" y1="23" x2="16" y2="23"></line>
                         </svg>
                     </button>
-                    <div class="volume-control">
-                        <div class="volume-label">100%</div>
+                    <div class="volume-control" data-slider-kind="mic">
+                        <button type="button" class="volume-label" title="点击重置为 100%">100%</button>
                         <div class="volume-slider-wrapper">
                             <div class="volume-slider-track">
+                                <div class="volume-tick-100" aria-hidden="true"></div>
                                 <div class="volume-slider-fill" style="height: 33.33%"></div>
                                 <div class="volume-slider-thumb" style="bottom: 33.33%"></div>
                             </div>
-                            <input type="range" min="0" max="300" value="100" class="volume-slider-hidden" id="micVolume">
+                            <input type="range" min="0" max="300" value="100" class="volume-slider-hidden" id="micVolume" aria-label="麦克风增益">
                         </div>
+                        <div class="volume-caption">麦克风</div>
                     </div>
                 </div>
-                <div class="control-btn-wrapper">
+                <div class="control-btn-wrapper" id="speakerControlWrapper">
                     <button id="toggleVideoBtn" class="control-btn speaker-active" title="扬声器">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
@@ -215,15 +217,16 @@
                             <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
                         </svg>
                     </button>
-                    <div class="volume-control">
-                        <div class="volume-label">100%</div>
+                    <div class="volume-control" data-slider-kind="speaker">
+                        <button type="button" class="volume-label" title="点击重置为 100%">100%</button>
                         <div class="volume-slider-wrapper">
                             <div class="volume-slider-track">
-                                <div class="volume-slider-fill" style="height: 33.33%"></div>
-                                <div class="volume-slider-thumb" style="bottom: 33.33%"></div>
+                                <div class="volume-slider-fill" style="height: 100%"></div>
+                                <div class="volume-slider-thumb" style="bottom: 100%"></div>
                             </div>
-                            <input type="range" min="0" max="100" value="100" class="volume-slider-hidden" id="speakerVolume">
+                            <input type="range" min="0" max="100" value="100" class="volume-slider-hidden" id="speakerVolume" aria-label="扬声器音量">
                         </div>
+                        <div class="volume-caption">扬声器</div>
                     </div>
                 </div>
                 <button id="toggleScreenShareBtn" class="control-btn" title="共享屏幕">
@@ -233,30 +236,31 @@
                         <line x1="12" y1="17" x2="12" y2="21"></line>
                     </svg>
                 </button>
-                <button id="toggleDenoiseBtn" class="control-btn denoise-btn active" title="AI降噪">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
-                        <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
-                        <line x1="12" y1="19" x2="12" y2="23"></line>
-                        <line x1="8" y1="23" x2="16" y2="23"></line>
-                        <line x1="2" y1="2" x2="22" y2="22" stroke-width="2.5"></line>
+                <button id="toggleDenoiseBtn" class="control-btn denoise-btn active" title="AI降噪" aria-label="AI降噪">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <line x1="4" y1="10" x2="4" y2="14"></line>
+                        <line x1="8" y1="7" x2="8" y2="17"></line>
+                        <line x1="12" y1="5" x2="12" y2="19"></line>
+                        <line x1="16" y1="9" x2="16" y2="15"></line>
+                        <path d="M19 3l.8 2.2L22 6l-2.2.8L19 9l-.8-2.2L16 6l2.2-.8L19 3z"></path>
+                        <line class="off-slash" x1="2" y1="2" x2="22" y2="22"></line>
                     </svg>
-                    <span class="denoise-label">AI</span>
                 </button>
-                <button id="toggleCustomAudioBtn" class="control-btn custom-audio-btn" title="播放自定义音频">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <button id="toggleCustomAudioBtn" class="control-btn custom-audio-btn" title="播放自定义音频" aria-label="播放自定义音频">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="M9 18V5l12-2v13"></path>
                         <circle cx="6" cy="18" r="3"></circle>
                         <circle cx="18" cy="16" r="3"></circle>
                     </svg>
                 </button>
-                <button id="toggleTtsBtn" class="control-btn tts-btn active" title="聊天TTS">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M4 9v6h4l5 4V5L8 9H4z"></path>
-                        <path d="M16 8.5a4 4 0 0 1 0 7"></path>
-                        <line x1="3" y1="3" x2="21" y2="21" stroke-width="2.5"></line>
+                <button id="toggleTtsBtn" class="control-btn tts-btn active" title="聊天TTS" aria-label="聊天TTS">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M21 14a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2z"></path>
+                        <path d="M9 9.5v2"></path>
+                        <path d="M12.5 8a3.5 3.5 0 0 1 0 5"></path>
+                        <path d="M15.5 6.5a6 6 0 0 1 0 8"></path>
+                        <line class="off-slash" x1="2" y1="2" x2="22" y2="22"></line>
                     </svg>
-                    <span class="tts-label">TTS</span>
                 </button>
                 <button id="toggleChatExpandBtn" class="control-btn" title="仅显示聊天">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -271,10 +275,10 @@
                     <span id="mentionBadge" class="mention-badge hidden"></span>
                 </button>
                 <button id="moreMenuBtn" class="control-btn more-menu-btn" title="更多">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <circle cx="12" cy="5" r="1.5"></circle>
-                        <circle cx="12" cy="12" r="1.5"></circle>
-                        <circle cx="12" cy="19" r="1.5"></circle>
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <circle cx="5" cy="12" r="1.6" fill="currentColor"></circle>
+                        <circle cx="12" cy="12" r="1.6" fill="currentColor"></circle>
+                        <circle cx="19" cy="12" r="1.6" fill="currentColor"></circle>
                     </svg>
                 </button>
                 <button id="toggleOrientationBtn" class="control-btn orientation-btn" title="横竖屏切换">
@@ -290,16 +294,16 @@
              横屏胶囊 translateX(-50%) 使菜单相对胶囊定位 → 可能偏出视口"不在画布里"） -->
         <div id="moreMenu" class="more-menu">
             <button class="more-menu-item" data-target="toggleDenoiseBtn">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line><line x1="2" y1="2" x2="22" y2="22" stroke-width="2.5"></line></svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="10" x2="4" y2="14"></line><line x1="8" y1="7" x2="8" y2="17"></line><line x1="12" y1="5" x2="12" y2="19"></line><line x1="16" y1="9" x2="16" y2="15"></line><path d="M19 3l.8 2.2L22 6l-2.2.8L19 9l-.8-2.2L16 6l2.2-.8L19 3z"></path></svg>
                 <span>AI降噪</span>
                 <span class="more-menu-status" id="moreMenuDenoiseStatus">开</span>
             </button>
             <button class="more-menu-item" data-target="toggleCustomAudioBtn">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>
                 <span>自定义音频</span>
             </button>
             <button class="more-menu-item" data-target="toggleTtsBtn">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 9v6h4l5 4V5L8 9H4z"></path><path d="M16 8.5a4 4 0 0 1 0 7"></path><line x1="3" y1="3" x2="21" y2="21" stroke-width="2.5"></line></svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 14a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2z"></path><path d="M9 9.5v2"></path><path d="M12.5 8a3.5 3.5 0 0 1 0 5"></path><path d="M15.5 6.5a6 6 0 0 1 0 8"></path></svg>
                 <span>聊天TTS</span>
                 <span class="more-menu-status" id="moreMenuTtsStatus">开</span>
             </button>
@@ -615,8 +619,8 @@
         </div>
     </div>
     <script src="/socket.io/socket.io.js"></script>
-    <script src="app.js?v=57"></script>
-    <!-- M30: 版本角标（v2.65）— 方便确认手机加载的版本（排查缓存问题） -->
-    <div id="appVersionTag" style="position:fixed;right:8px;bottom:100px;font-size:10px;color:rgba(255,255,255,0.4);background:rgba(0,0,0,0.35);padding:2px 7px;border-radius:4px;z-index:400;pointer-events:none;font-family:monospace;">v2.67</div>
+    <script src="app.js?v=59e852df"></script>
+    <!-- M30: 版本角标 — 方便确认手机加载的版本（排查缓存问题） -->
+    <div id="appVersionTag" style="position:fixed;right:8px;bottom:100px;font-size:10px;color:rgba(255,255,255,0.4);background:rgba(0,0,0,0.35);padding:2px 7px;border-radius:4px;z-index:400;pointer-events:none;font-family:monospace;">v3.0</div>
 </body>
 </html>

@@ -25,7 +25,7 @@ const options = {
 const server = https.createServer(options, app);
 const io = new Server(server, {
   cors: config.cors,
-  // SO4: 50MB 上限，配合 S6 消息大小限制（文本 5KB，data URL 100KB），
+  // SO4: 50MB 传输上限（S6 data URL 100KB 产品限制已按用户要求移除，图片大小仅剩此物理上限），
   // 保留余量给 WebRTC SDP（可达数 MB）和多条并发消息
   maxHttpBufferSize: 50 * 1024 * 1024
 });
@@ -112,6 +112,33 @@ const DATA_DIR = path.join(__dirname, 'data');
 const CHANNELS_FILE = path.join(DATA_DIR, 'channels.json');
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
+// ---- Web Push（装机 PWA 消息推送：订阅存储 + VAPID；web-push 未装则整段静默降级）----
+const PUSH_SUBS_FILE = path.join(DATA_DIR, 'push-subscriptions.json')
+let webPush = null
+try { webPush = require('web-push') } catch (e) { console.log('[push] web-push 未安装，推送能力关闭') }
+if (webPush && config.pushVapidPublicKey && config.pushVapidPrivateKey) {
+  try { webPush.setVapidDetails('mailto:admin@onkn.cn', config.pushVapidPublicKey, config.pushVapidPrivateKey) }
+  catch (e) { console.log('[push] VAPID 初始化失败: ' + e.message); webPush = null }
+}
+function readPushSubs() {
+  try { return JSON.parse(fs.readFileSync(PUSH_SUBS_FILE, 'utf-8')) } catch (e) { return [] }
+}
+function writePushSubs(list) {
+  try { fs.writeFileSync(PUSH_SUBS_FILE, JSON.stringify(list, null, 2)) } catch (e) { /* ignore */ }
+}
+function sendChatPush(channelName, sender, message) {
+  if (!webPush) return
+  let subs = []
+  try { subs = readPushSubs().filter((x) => x && x.endpoint && x.user && x.user !== sender) } catch (e) { return }
+  if (!subs.length) return
+  const body = (message && String(message).startsWith('data:')) ? '[图片/视频]' : String(message || '').slice(0, 80)
+  const payload = JSON.stringify({ title: String(channelName || '会议消息').slice(0, 40), body: String(sender || '') + '：' + body })
+  for (const sub of subs) {
+    try { webPush.sendNotification({ endpoint: sub.endpoint, keys: sub.keys }, payload, { TTL: 60 }).catch(() => {}) }
+    catch (e) { /* 单条失败不影响其它 */ }
+  }
+}
+
 function loadChannels() {
   try {
     if (fs.existsSync(CHANNELS_FILE)) {
@@ -186,7 +213,6 @@ const remoteControlSessions = new Map(); // channelId -> Map<sharerName, control
 const remoteControlPending = new Map();  // channelId -> Map<sharerName, { controller, timer }>
 const MAX_MESSAGES = 200; // 每频道最多存储消息数
 const MAX_TEXT_MESSAGE_LENGTH = 5000; // S6: 文本消息最大长度
-const MAX_DATA_MESSAGE_LENGTH = 100000; // S6: data URL 最大长度（图片/视频）
 
 // P1: 用户-连接索引，替代 O(n) 遍历
 const userSockets = new Map(); // username -> Set<socketId>
@@ -773,9 +799,17 @@ io.on('connection', (socket) => {
     if (typeof data2.to !== 'string') return;
     const channelId = socket.currentChannel;
     const sessions = remoteControlSessions.get(channelId);
-    const controller = sessions && sessions.get(data2.to);
-    if (controller === socket.username || data2.to === socket.username) {
+    if (!sessions) return;
+    // 场景1: 控制者停止 → to 是 sharer；sessions.get(sharer) === 自己(controller)
+    // 场景2: 共享者收回 → to 是 controller；但 sessions 的 key 是 sharer，
+    //        需按"自己是被控 sharer"判断（BUGFIX: 真机回归发现原逻辑漏掉共享者收回）
+    const ctlForTo = sessions.get(data2.to);
+    if (ctlForTo === socket.username || data2.to === socket.username) {
       endRemoteControl(channelId, data2.to, 'manual');
+      return;
+    }
+    if (sessions.has(socket.username)) {
+      endRemoteControl(channelId, socket.username, 'manual');
     }
   });
 
@@ -813,7 +847,6 @@ io.on('connection', (socket) => {
     // S1: 图片/视频消息必须是 data: URL
     if (data.type === 'image' || data.type === 'video') {
       if (!data.message.startsWith('data:')) return;
-      if (data.message.length > MAX_DATA_MESSAGE_LENGTH) return;
     }
     // 纯文本消息也检查长度兜底
     if (!data.type || data.type === 'text') {
@@ -831,6 +864,11 @@ io.on('connection', (socket) => {
       // 广播
       socket.to(socket.currentChannel).emit('chat-message', msg);
       socket.emit('chat-message', msg);
+      // Web Push：推给频道内其他用户的订阅（前台聚焦由 SW 静默过滤；发送失败静默，绝不影响聊天）
+      try {
+        const chObj = channels.get(socket.currentChannel)
+        sendChatPush(chObj && chObj.name ? chObj.name : socket.currentChannel, socket.username, msg.message)
+      } catch (e) { /* ignore */ }
     }
   });
 
@@ -843,7 +881,6 @@ io.on('connection', (socket) => {
     if (data.type !== 'image' && data.type !== 'video' && data.message.length > MAX_TEXT_MESSAGE_LENGTH) return;
     if (data.type === 'image' || data.type === 'video') {
       if (!data.message.startsWith('data:')) return;
-      if (data.message.length > MAX_DATA_MESSAGE_LENGTH) return;
     }
     const channelId = socket.currentChannel;
     const channel = channels.get(channelId);
@@ -1217,6 +1254,27 @@ function getLocalIP() {
   }
   return 'localhost';
 }
+
+// ---- Web Push 订阅端点（GET 公钥 / 订阅 upsert / 退订）----
+app.get('/api/push/vapid-public', (req, res) => {
+  res.json({ key: config.pushVapidPublicKey || null })
+})
+app.post('/api/push/subscribe', (req, res) => {
+  const b = req.body
+  if (!b || !b.endpoint || b.endpoint.length > 500 || !b.keys || !b.keys.p256dh || !b.keys.auth) {
+    return res.status(400).json({ error: 'bad subscription' })
+  }
+  const list = readPushSubs().filter((x) => x.endpoint !== b.endpoint)
+  list.push({ endpoint: b.endpoint, keys: { p256dh: String(b.keys.p256dh), auth: String(b.keys.auth) },
+    user: String(b.user || '').slice(0, 60), at: Date.now() })
+  writePushSubs(list)
+  res.json({ ok: true })
+})
+app.post('/api/push/unsubscribe', (req, res) => {
+  const b = req.body || {}
+  writePushSubs(readPushSubs().filter((x) => !b.endpoint || x.endpoint !== b.endpoint))
+  res.json({ ok: true })
+})
 
 server.listen(PORT, HOST, () => {
   const localIP = getLocalIP();

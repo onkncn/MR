@@ -501,13 +501,23 @@ window.addEventListener('resize', () => {
             const chatPanel = document.getElementById('chatPanel');
             if (chatPanel) chatPanel.classList.remove('hidden');
         } else if (isDrawerMode) {
-            // 横屏抽屉模式：默认收起抽屉（主内容全屏）
+            // 横屏抽屉模式：默认收起抽屉，同时清理残留遮罩/隐藏态，保证按钮立即可点
             sidebarOpen = false;
             sidebar.classList.add('closed');
             sidebar.classList.remove('open');
             sidebarOverlay.classList.remove('active');
             const chatPanel = document.getElementById('chatPanel');
-            if (chatPanel) chatPanel.classList.remove('mobile-expanded');
+            if (chatPanel) {
+                chatPanel.classList.remove('mobile-expanded', 'mobile-fullscreen');
+                chatPanel.style.cssText = '';
+            }
+            const mc = document.querySelector('.main-controls');
+            if (mc) mc.classList.remove('auto-hidden', 'menu-open', 'drawer-open');
+            document.querySelectorAll('.control-btn-wrapper.active, .control-btn-wrapper.dragging').forEach(w => w.classList.remove('active', 'dragging'));
+            document.querySelectorAll('.more-menu-backdrop').forEach(el => el.remove());
+            const mm = document.getElementById('moreMenu');
+            if (mm) mm.classList.remove('open');
+            room.classList.remove('hud-hidden');
         } else if (!isLandscape && sidebarOpen) {
             // 竖屏移动端：关闭侧边栏（横屏切竖屏时）
             sidebarOpen = false;
@@ -1315,314 +1325,237 @@ placeholderSelectBtn.addEventListener('click', () => {
     if (mainControls) mainControls.classList.add('drawer-open');
 });
 
-// ====== 自定义音量滑块 ======
-function setupVolumeSlider(rangeInput, onUpdate) {
+// ====== 重写：自定义音量滑块（Pointer Events + 磁吸 100% + 滚轮 + 持久化 + 双滑块完整修复） ======
+function setupVolumeSlider(rangeInput, opts) {
     if (!rangeInput) return;
-    const wrapper = rangeInput.closest('.volume-slider-wrapper');
-    if (!wrapper) return;
-    const track = wrapper.querySelector('.volume-slider-track');
-    const fill = wrapper.querySelector('.volume-slider-fill');
-    const thumb = wrapper.querySelector('.volume-slider-thumb');
-    const label = wrapper.closest('.volume-control')?.querySelector('.volume-label');
+    const { onUpdate, storageKey, defaultVal = 100, snapAt100 = false } = opts;
+    const sliderBox = rangeInput.closest('.volume-slider-wrapper');
+    const popover = rangeInput.closest('.volume-control');
+    const ctrlWrapper = rangeInput.closest('.control-btn-wrapper');
+    if (!sliderBox || !popover) return;
+    const track = sliderBox.querySelector('.volume-slider-track');
+    const fill = sliderBox.querySelector('.volume-slider-fill');
+    const thumb = sliderBox.querySelector('.volume-slider-thumb');
+    const label = popover.querySelector('.volume-label');
     if (!track || !fill || !thumb) return;
 
-    const MIN = parseInt(rangeInput.min) || 0;
-    const MAX = parseInt(rangeInput.max) || 300;
+    const MIN = parseInt(rangeInput.min, 10) || 0;
+    const MAX = parseInt(rangeInput.max, 10) || 100;
 
-    function updateVisual(val) {
+    let currentVal = parseInt(rangeInput.value, 10);
+    if (Number.isNaN(currentVal)) currentVal = defaultVal;
+    if (storageKey) {
+        try {
+            const saved = JSON.parse(localStorage.getItem('mr_state') || '{}');
+            if (typeof saved[storageKey] === 'number' && !Number.isNaN(saved[storageKey])) {
+                currentVal = Math.max(MIN, Math.min(MAX, Math.round(saved[storageKey])));
+            }
+        } catch (e) {}
+    }
+
+    function applyValue(val, persist) {
+        val = Math.max(MIN, Math.min(MAX, Math.round(val)));
+        currentVal = val;
         const pct = (val - MIN) / (MAX - MIN);
-        fill.style.height = (pct * 100) + '%';
-        thumb.style.bottom = (pct * 100) + '%';
+        const pctStr = (pct * 100).toFixed(2) + '%';
+        fill.style.height = pctStr;
+        // 指示柄安全钳制在滑道内缘 [6%, 94%]，不越出圆角边界
+        const thumbPct = Math.max(6, Math.min(94, pct * 100));
+        thumb.style.bottom = thumbPct.toFixed(2) + '%';
         if (label) label.textContent = val + '%';
-        rangeInput.value = val;
+        rangeInput.value = String(val);
+        rangeInput.setAttribute('aria-valuenow', String(val));
+        popover.classList.toggle('is-muted', val === 0);
+        popover.classList.toggle('is-boost', val > 100);
+        onUpdate(val);
+        if (persist && storageKey) saveState(storageKey, val);
     }
 
     function calcValue(clientY) {
         const rect = track.getBoundingClientRect();
-        // track 有 14px 的上下内缩，需要计算实际可拖动区域
-        const trackTop = rect.top;
-        const trackHeight = rect.height;
-        let ratio = (clientY - trackTop) / trackHeight;
-        ratio = 1 - ratio; // 翻转：上方 = 高值
+        if (!rect.height) return currentVal;
+        // 顶部/底部留 6px 端点缓冲，轻松拖到精确 0% 与 100%/300%
+        const pad = 6;
+        let ratio = 1 - (clientY - (rect.top + pad)) / Math.max(1, rect.height - pad * 2);
         ratio = Math.max(0, Math.min(1, ratio));
-        return Math.round(ratio * (MAX - MIN) + MIN);
+        let val = Math.round(ratio * (MAX - MIN) + MIN);
+        // 麦克风 0~300% 在 100% 原始增益附近做轻度磁吸（±3%）
+        if (snapAt100 && Math.abs(val - 100) <= 3) val = 100;
+        return val;
     }
 
-    let dragging = false;
+    let activePointerId = null;
 
-    function onStart(e) {
+    function onPointerDown(e) {
+        if (e.button && e.button !== 0) return;
         e.preventDefault();
-        dragging = true;
-        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
-        const val = calcValue(clientY);
-        updateVisual(val);
-        onUpdate(val);
-        document.addEventListener('mousemove', onMove);
-        document.addEventListener('mouseup', onEnd);
-        document.addEventListener('touchmove', onMove, { passive: false });
-        document.addEventListener('touchend', onEnd);
+        e.stopPropagation();
+        activePointerId = e.pointerId;
+        if (ctrlWrapper) ctrlWrapper.classList.add('dragging', 'active');
+        try { sliderBox.setPointerCapture(e.pointerId); } catch (err) {}
+        applyValue(calcValue(e.clientY), false);
     }
 
-    function onMove(e) {
-        if (!dragging) return;
+    function onPointerMove(e) {
+        if (activePointerId === null || e.pointerId !== activePointerId) return;
         e.preventDefault();
-        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
-        const val = calcValue(clientY);
-        updateVisual(val);
-        onUpdate(val);
+        applyValue(calcValue(e.clientY), false);
     }
 
-    function onEnd() {
-        dragging = false;
-        document.removeEventListener('mousemove', onMove);
-        document.removeEventListener('mouseup', onEnd);
-        document.removeEventListener('touchmove', onMove);
-        document.removeEventListener('touchend', onEnd);
+    function onPointerUp(e) {
+        if (activePointerId === null || e.pointerId !== activePointerId) return;
+        activePointerId = null;
+        if (ctrlWrapper) ctrlWrapper.classList.remove('dragging');
+        try { sliderBox.releasePointerCapture(e.pointerId); } catch (err) {}
+        applyValue(currentVal, true);
     }
 
-    // 隐藏的 range input 也需要响应（键盘无障碍）
-    rangeInput.addEventListener('input', () => {
-        const val = parseInt(rangeInput.value);
-        updateVisual(val);
-        onUpdate(val);
-    });
+    sliderBox.addEventListener('pointerdown', onPointerDown);
+    sliderBox.addEventListener('pointermove', onPointerMove);
+    sliderBox.addEventListener('pointerup', onPointerUp);
+    sliderBox.addEventListener('pointercancel', onPointerUp);
 
-    // 鼠标/触摸事件绑定到 wrapper（覆盖整个可交互区域）
-    wrapper.addEventListener('mousedown', onStart);
-    wrapper.addEventListener('touchstart', (e) => {
-        // BUGFIX: M35 移动端点按钮唤出滑块时不应立即拖拽（v2.29）
-        // 原逻辑 touchstart → onStart → preventDefault：会阻止合成 click，
-        // 导致移动端麦克风/扬声器按钮 toggle 失效，且把音量误设为按钮位置的值。
-        // 现在：点按钮本身（.control-btn）→ 不 preventDefault、不拖拽，
-        // 由下方 showSlider 唤出逻辑负责显示滑块；触摸滑块区域才进入拖拽。
-        if (e.target.closest('.control-btn')) return;
-        onStart(e);
+    // 滚轮微调（每格 5%）
+    popover.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const step = e.deltaY < 0 ? 5 : -5;
+        applyValue(currentVal + step, true);
     }, { passive: false });
 
-    // 初始化显示
-    updateVisual(parseInt(rangeInput.value));
-}
-
-// 麦克风音量
-setupVolumeSlider(micVolumeSlider, (val) => {
-    micVolume = val / 100;
-    if (micGainNode) {
-        micGainNode.gain.value = micVolume;
-    }
-    // 0 时静音原始音轨（完全关闭麦克风）
-    if (audioTrack) {
-        audioTrack.enabled = micVolume > 0;
-    }
-});
-
-// 扬声器音量
-setupVolumeSlider(speakerVolumeSlider, (val) => {
-    speakerVolume = val / 100;
-    // BUGFIX: H1 远程音频是audio元素，需同时控制video和audio
-    document.querySelectorAll('video, audio').forEach(el => {
-        el.volume = Math.min(speakerVolume, 1);
-    });
-});
-// ====== 自定义音量滑块 end ======
-
-const micControlWrapper = document.querySelector('#micControlWrapper') || document.querySelector('.control-btn-wrapper');
-const speakerControlWrapper = document.querySelector('#speakerControlWrapper');
-
-if (micControlWrapper && !micControlWrapper.id) {
-    micControlWrapper.id = 'micControlWrapper';
-}
-if (speakerControlWrapper && !speakerControlWrapper.id) {
-    speakerControlWrapper.id = 'speakerControlWrapper';
-}
-
-document.querySelectorAll('.control-btn-wrapper').forEach(wrapper => {
-    if (!wrapper.id) return;
-    
-    let hideTimer = null;
-    
-    function showSlider() {
-        clearTimeout(hideTimer);
-        wrapper.classList.add('active');
-        document.querySelectorAll('.control-btn-wrapper').forEach(w => {
-            if (w !== wrapper) w.classList.remove('active');
+    // 点击百分比徽标快速重置为 100%
+    if (label) {
+        label.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            applyValue(defaultVal, true);
         });
     }
-    
-    function hideSlider() {
-        hideTimer = setTimeout(() => {
-            wrapper.classList.remove('active');
-        }, 300);
-    }
-    
-    // 仅桌面端启用 hover 显示音量条；移动端用 touchstart 唤出（BUGFIX: M35 v2.29）
-    if (!('ontouchstart' in window)) {
-        wrapper.addEventListener('mouseenter', showSlider);
-        wrapper.addEventListener('mouseleave', hideSlider);
-    } else {
-        // BUGFIX: M35 移动端点按钮唤出音量滑块（v2.29）
-        // 原逻辑移动端没有任何唤出入口 → 竖屏音量滑块完全不可用。
-        // 现在 touchstart 唤出滑块（不 preventDefault，按钮 click 照常 toggle），
-        // 点外部自动隐藏由下方 document click 处理。
-        wrapper.addEventListener('touchstart', showSlider, { passive: true });
-    }
-    
-    wrapper.addEventListener('click', (e) => {
-        if (e.target.closest('.volume-control')) {
-            e.stopPropagation();
-            return;
-        }
-        if (e.target.closest('.control-btn')) {
-            return;
-        }
+
+    // 键盘无障碍同步
+    rangeInput.addEventListener('input', () => {
+        applyValue(parseInt(rangeInput.value, 10) || 0, true);
     });
-    
-    wrapper.querySelector('.volume-control')?.addEventListener('click', (e) => {
+
+    // 初始化显示并同步增益
+    applyValue(currentVal, false);
+}
+
+// 麦克风音量（0~300%，100% 磁吸）
+setupVolumeSlider(micVolumeSlider, {
+    storageKey: 'micVolumePct',
+    defaultVal: 100,
+    snapAt100: true,
+    onUpdate: (val) => {
+        micVolume = val / 100;
+        if (micGainNode) {
+            micGainNode.gain.value = micVolume;
+        }
+        if (audioTrack) {
+            audioTrack.enabled = audioEnabled && micVolume > 0;
+        }
+    }
+});
+
+// 扬声器音量（0~100%）
+setupVolumeSlider(speakerVolumeSlider, {
+    storageKey: 'speakerVolumePct',
+    defaultVal: 100,
+    snapAt100: false,
+    onUpdate: (val) => {
+        speakerVolume = val / 100;
+        // BUGFIX: H1 远程音频是 audio 元素，需同时控制 video 和 audio
+        document.querySelectorAll('video, audio').forEach(el => {
+            el.volume = Math.min(speakerVolume, 1);
+        });
+    }
+});
+
+// 统一管理麦克风 / 扬声器两个浮层的展开与收起（修复原先扬声器缺 id 被跳过的问题）
+const allVolumeWrappers = Array.from(document.querySelectorAll('.control-btn-wrapper'));
+allVolumeWrappers.forEach((wrapper) => {
+    const popover = wrapper.querySelector('.volume-control');
+    const btn = wrapper.querySelector('.control-btn');
+    if (!popover || !btn) return;
+
+    let hideTimer = null;
+    let longPressTimer = null;
+    let suppressNextClick = false;
+
+    function showSlider() {
+        clearTimeout(hideTimer);
+        allVolumeWrappers.forEach((w) => {
+            if (w !== wrapper && !w.classList.contains('dragging')) w.classList.remove('active');
+        });
+        wrapper.classList.add('active');
+    }
+
+    function scheduleHide(delay = 260) {
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(() => {
+            if (!wrapper.classList.contains('dragging')) {
+                wrapper.classList.remove('active');
+            }
+        }, delay);
+    }
+
+    // 桌面鼠标/触控板：pointerType === 'mouse' 悬停按钮或浮层打开，拖拽中绝不自动关闭
+    wrapper.addEventListener('pointerenter', (e) => {
+        if (e.pointerType === 'mouse') showSlider();
+    });
+    wrapper.addEventListener('pointerleave', (e) => {
+        if (e.pointerType === 'mouse') scheduleHide(260);
+    });
+
+    // 移动端触摸：轻点照常切换并唤出滑块；长按 ≥300ms 仅展开音量条不误切静音
+    btn.addEventListener('touchstart', () => {
+        suppressNextClick = false;
+        showSlider();
+        clearTimeout(longPressTimer);
+        longPressTimer = setTimeout(() => {
+            suppressNextClick = true;
+            showSlider();
+        }, 300);
+    }, { passive: true });
+    btn.addEventListener('touchend', () => { clearTimeout(longPressTimer); }, { passive: true });
+    btn.addEventListener('touchcancel', () => { clearTimeout(longPressTimer); }, { passive: true });
+    btn.addEventListener('click', (e) => {
+        if (suppressNextClick) {
+            suppressNextClick = false;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+        }
+    }, true);
+
+    popover.addEventListener('click', (e) => {
         e.stopPropagation();
     });
 });
 
-document.addEventListener('click', (e) => {
+document.addEventListener('pointerdown', (e) => {
     if (!e.target.closest('.control-btn-wrapper')) {
-        document.querySelectorAll('.control-btn-wrapper').forEach(w => w.classList.remove('active'));
+        allVolumeWrappers.forEach((w) => {
+            if (!w.classList.contains('dragging')) w.classList.remove('active');
+        });
     }
 });
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+        allVolumeWrappers.forEach((w) => w.classList.remove('active', 'dragging'));
+    }
+});
+// ====== 自定义音量滑块 end ======
 sidebarToggle.addEventListener('click', toggleSidebar);
 
-// 控制栏自动隐藏（仅移动端横屏）：3秒无操作后下沉隐藏，触摸视频区域时浮现
+// 控制栏自动隐藏：横屏常态保持胶囊可见可点，避免与 iOS 触摸 click / 共享 HUD 冲突；
+// 共享画面下的悬浮 HUD 淡入/淡出由下方 mobileShareHud 统一管理。
 (function initControlsAutoHide() {
     const mainControls = document.querySelector('.main-controls');
     if (!mainControls) return;
-    
-    // 桌面端不启用
-    // BUGFIX: M16 断点与 CSS 横屏布局一致（1024px）而非 768px —
-    // 原 768px 导致 769-1024px 宽的大屏手机横屏（iPhone Pro Max 等）自动隐藏失效，
-    // 而 CSS 却已按 1024px 应用横屏布局，功能与样式不一致。
-    if (window.innerWidth > 1024) return;
-    
-    let hideTimer = null;
-    const HIDE_DELAY = 3000;
-    
-    function isLandscape() {
-        return window.innerWidth > window.innerHeight;
-    }
-    
-    function showControls() {
-        mainControls.classList.remove('auto-hidden');
-        mainControls.classList.add('controls-hover-zone');
-        clearTimeout(hideTimer);
-        hideTimer = setTimeout(hideControls, HIDE_DELAY);
-    }
-    
-    function hideControls() {
-        // 竖屏不隐藏
-        if (!isLandscape()) return;
-        // BUGFIX: M21 抽屉/菜单打开时不隐藏控制栏（v2.10）
-        const chatExpanded = document.getElementById('chatPanel')?.classList.contains('mobile-expanded');
-        const sidebarOpen = document.querySelector('.sidebar-left')?.classList.contains('open');
-        const menuOpen = mainControls.classList.contains('menu-open');
-        if (chatExpanded || sidebarOpen || menuOpen) {
-            hideTimer = setTimeout(hideControls, HIDE_DELAY);
-            return;
-        }
-        // BUGFIX: M21 音量滑块打开时不隐藏（active 加在 .control-btn-wrapper 上，v2.15 修正选择器）
-        const activeVolume = mainControls.querySelector('.control-btn-wrapper.active');
-        if (activeVolume) {
-            hideTimer = setTimeout(hideControls, HIDE_DELAY);
-            return;
-        }
-        mainControls.classList.add('auto-hidden');
-        mainControls.classList.remove('controls-hover-zone');
-    }
-    
-    // 触摸设备：点击主内容区域切换显示/隐藏
-    const mainContent = document.querySelector('.main-content');
-    if (mainContent) {
-        mainContent.addEventListener('click', (e) => {
-            if (e.target.closest('.main-controls') || e.target.closest('button')) return;
-            if (mainControls.classList.contains('auto-hidden')) {
-                // M25b: 鼠标/触控板场景兜底 — 点击穿透到 main-content 时，
-                //       检测坐标是否命中按钮（auto-hidden 后按钮 pointer-events:none，
-                //       click 的 hit-test target 是 main-content，但用户点的是按钮位置）。
-                //       touch 场景由 M25 touchstart 先唤出（此处 auto-hidden 已移除，不重复触发）。
-                if (e.clientX > 0 || e.clientY > 0) {
-                    const hitBtn = Array.from(mainControls.querySelectorAll('button')).find((b) => {
-                        const r = b.getBoundingClientRect();
-                        return e.clientX >= r.left && e.clientX <= r.right &&
-                               e.clientY >= r.top && e.clientY <= r.bottom;
-                    });
-                    if (hitBtn) {
-                        hitBtn.click();
-                    }
-                }
-                showControls();
-            }
-        });
-    }
-    
-    // BUGFIX: M24/M25/M26 横屏移动端唤出机制（v2.19）
-    // 原方案(v2.16): document touchstart 唤出后，随后的 click 落到按钮。
-    //   但 iOS 触摸序列中 click 的 target 在 touchstart 时经 hit-testing 锁定：
-    //   auto-hidden 时按钮 pointer-events:none → hit-test 目标是下层 main-content
-    //   → 唤出后 click 仍落不到按钮 → "更多按钮失效"。
-    // v2.17 (M25): touchstart 时坐标命中检测直接触发按钮 → 解决 hit-test 问题。
-    //   但新问题: showControls() 恢复按钮可点后，touchend 的合成 click 落到按钮
-    //   → 二次触发 moreMenuBtn → open→close 瞬间完成 → "横屏不可用"（竖屏无
-    //   auto-hide 无此问题，正好匹配用户反馈"竖屏可用横屏不可用"）。
-    // v2.19 (M26): 命中按钮时 preventDefault() 阻止合成 click（避免二次触发）。
-    //   注: 需 passive:false 才能 preventDefault；仅命中按钮时阻止，不影响页面滚动。
-    document.addEventListener('touchstart', (e) => {
-        // 仅横屏移动端生效
-        if (!isLandscape() || window.innerWidth > 1024) return;
-        // 抽屉/菜单打开时不隐藏也不唤出（避免打断）
-        const chatExpanded = document.getElementById('chatPanel')?.classList.contains('mobile-expanded');
-        const sidebarOpen = document.querySelector('.sidebar-left')?.classList.contains('open');
-        const menuOpen = mainControls.classList.contains('menu-open');
-        if (chatExpanded || sidebarOpen || menuOpen) return;
-        // 控制栏可见时不处理（触摸按钮走正常流程）
-        if (mainControls.classList.contains('auto-hidden')) {
-            // M25: 坐标命中检测 — touch 位置在哪个按钮上就触发哪个按钮
-            const touch = e.touches && e.touches[0];
-            if (touch) {
-                const hitBtn = Array.from(mainControls.querySelectorAll('button')).find((b) => {
-                    const r = b.getBoundingClientRect();
-                    return touch.clientX >= r.left && touch.clientX <= r.right &&
-                           touch.clientY >= r.top && touch.clientY <= r.bottom;
-                });
-                if (hitBtn) {
-                    // M26: 阻止合成 click — 否则 showControls 恢复可点后，
-                    // touchend 的 click 落到按钮二次触发（菜单开→关）
-                    e.preventDefault();
-                    hitBtn.click();
-                }
-            }
-            showControls();
-        }
-    }, { passive: false });
-    
-    // 控制栏自身触摸/鼠标交互
-    mainControls.addEventListener('touchstart', showControls, { passive: true });
-    mainControls.addEventListener('mouseenter', showControls);
-    mainControls.addEventListener('mouseleave', () => {
-        clearTimeout(hideTimer);
-        hideTimer = setTimeout(hideControls, HIDE_DELAY);
-    });
-    
-    // 横竖屏切换时处理
+    mainControls.classList.remove('auto-hidden');
     window.addEventListener('orientationchange', () => {
-        setTimeout(() => {
-            if (isLandscape()) {
-                hideTimer = setTimeout(hideControls, HIDE_DELAY);
-            } else {
-                // 切回竖屏时显示控制栏
-                showControls();
-            }
-        }, 100);
+        setTimeout(() => mainControls.classList.remove('auto-hidden'), 120);
     });
-    
-    // 初始状态：横屏才自动隐藏
-    if (isLandscape()) {
-        hideTimer = setTimeout(hideControls, HIDE_DELAY);
-    }
 })();
 
 screenFullscreenBtn.addEventListener('click', toggleScreenFullscreen);
@@ -1702,32 +1635,127 @@ if (screenPlayOverlay) {
     });
 }
 
-// 点击视频区域 → 显示播放按钮（临时）
+// ====== 移动端共享默认沉浸舞台 + 单击切换悬浮 HUD（替代旧版拖拽手柄） ======
 const channelHeader = document.querySelector('.channel-header');
-let headerHidden = false;
+const mobileShareHud = (() => {
+    const roomEl = document.getElementById('room');
+    let timer = null;
+    let wokeAt = 0;
+    const isMobileViewport = () => window.innerWidth <= 1024;
+    const isShareVisible = () => !!screenShareContainer && !screenShareContainer.classList.contains('hidden');
+    const isInteractiveOpen = () => {
+        const mc = document.querySelector('.main-controls');
+        const sb = document.getElementById('sidebar');
+        const cp = document.getElementById('chatPanel');
+        const mm = document.getElementById('moreMenu');
+        return Boolean(
+            (mc && (mc.classList.contains('menu-open') || mc.classList.contains('drawer-open') || mc.querySelector('.control-btn-wrapper.active, .control-btn-wrapper.dragging'))) ||
+            (sb && sb.classList.contains('open')) ||
+            (cp && cp.classList.contains('mobile-expanded')) ||
+            (mm && mm.classList.contains('open'))
+        );
+    };
+
+    function clearTimer() {
+        if (timer) { clearTimeout(timer); timer = null; }
+    }
+
+    function scheduleAutoHide(delay = 3200) {
+        clearTimer();
+        if (!roomEl || !roomEl.classList.contains('mobile-share-stage')) return;
+        timer = setTimeout(() => {
+            if (roomEl.classList.contains('mobile-share-stage') && !isInteractiveOpen()) {
+                roomEl.classList.add('hud-hidden');
+            }
+        }, delay);
+    }
+
+    function show(autoHideDelay = 3200) {
+        if (!roomEl) return;
+        roomEl.classList.remove('hud-hidden');
+        if (autoHideDelay > 0) scheduleAutoHide(autoHideDelay);
+        else clearTimer();
+    }
+
+    function hide() {
+        if (!roomEl || !roomEl.classList.contains('mobile-share-stage')) return;
+        if (isInteractiveOpen()) return;
+        clearTimer();
+        roomEl.classList.add('hud-hidden');
+    }
+
+    function toggle() {
+        if (!roomEl || !roomEl.classList.contains('mobile-share-stage')) return;
+        if (Date.now() - wokeAt < 350) return;
+        if (roomEl.classList.contains('hud-hidden')) show(3500);
+        else hide();
+    }
+
+    function syncStage() {
+        if (!roomEl) return;
+        const active = isMobileViewport() && isShareVisible();
+        const wasActive = roomEl.classList.contains('mobile-share-stage');
+        roomEl.classList.toggle('mobile-share-stage', active);
+        if (active && !wasActive) {
+            // 刚进入共享画面：默认全屏铺满，悬浮 HUD 短暂提示 2.5s 后自动淡出进入纯净观看态
+            if (channelHeader) channelHeader.classList.remove('header-hidden');
+            show(2500);
+        } else if (!active && wasActive) {
+            clearTimer();
+            roomEl.classList.remove('hud-hidden');
+        }
+    }
+
+    if (screenShareContainer && typeof MutationObserver !== 'undefined') {
+        new MutationObserver(syncStage).observe(screenShareContainer, { attributes: true, attributeFilter: ['class'] });
+    }
+    window.addEventListener('resize', syncStage, { passive: true });
+    window.addEventListener('orientationchange', () => setTimeout(syncStage, 120), { passive: true });
+
+    // 操作顶栏/底部胶囊时延长 HUD 显示，绝不中途误关
+    const keepAlive = () => {
+        if (roomEl && roomEl.classList.contains('mobile-share-stage') && !roomEl.classList.contains('hud-hidden')) {
+            scheduleAutoHide(3500);
+        }
+    };
+    const mc = document.querySelector('.main-controls');
+    if (mc) {
+        mc.addEventListener('pointerdown', keepAlive, { passive: true });
+    }
+    if (channelHeader) {
+        channelHeader.addEventListener('pointerdown', keepAlive, { passive: true });
+    }
+
+    // 兜底防锁死：若 HUD 处于隐藏态，触摸/点击任意位置（包括原按钮位置或暂停遮罩）都可立刻唤回 HUD
+    if (roomEl) {
+        roomEl.addEventListener('pointerdown', (e) => {
+            if (rcState === 'controlling') return;
+            if (roomEl.classList.contains('mobile-share-stage') && roomEl.classList.contains('hud-hidden')) {
+                wokeAt = Date.now();
+                show(3500);
+            }
+        }, { capture: true, passive: true });
+    }
+
+    // 初始同步一次
+    syncStage();
+    return { syncStage, show, hide, toggle };
+})();
 
 if (screenShareVideoEl) {
     screenShareVideoEl.addEventListener('click', (e) => {
         if (rcState === 'controlling') return; // RC (v2.67): 控制模式下点击转发给远端，不触发本地浮层
-        if (e.target.closest('.screen-fullscreen-btn')) return;
+        if (e.target.closest('button')) return;
         if (e.target.closest('.screen-play-overlay')) return;
-        
-        // 移动端：点击切换频道名显示/隐藏
-        const isMobile = window.innerWidth <= 768;
-        if (isMobile && channelHeader) {
-            headerHidden = !headerHidden;
-            if (headerHidden) {
-                channelHeader.classList.add('header-hidden');
-            } else {
-                channelHeader.classList.remove('header-hidden');
-            }
-            syncHeaderHiddenState();
-        }
-        
-        if (remoteScreenVideo.paused) {
+
+        // 视频真正暂停时提示播放按钮，但绝不阻断移动端 HUD 切换
+        if (remoteScreenVideo.paused && remoteScreenVideo.srcObject) {
             showPlayOverlay();
-        } else {
-            showPlayOverlayTemporary();
+        }
+
+        // 移动端共享舞台：单击画面丝滑切换全部悬浮 HUD（顶栏药丸 + 底部胶囊 + 视频操作按钮）
+        if (window.innerWidth <= 1024) {
+            mobileShareHud.toggle();
         }
     });
 }
@@ -2356,64 +2384,7 @@ function initResizeHandles() {
 
 initResizeHandles();
 
-// ====== 频道名拖拽隐藏 ======
-// 拖拽频道名下方的 handle 向上可隐藏频道名，向下可显示
-(function initHeaderDragHandle() {
-    const handle = document.getElementById('headerDragHandle');
-    const header = document.getElementById('channelHeader');
-    if (!handle || !header) return;
-    
-    let startY = 0;
-    let headerHeight = 0;
-    let isDragging = false;
-    const DRAG_THRESHOLD = 30; // 最小拖拽距离
-    
-    handle.addEventListener('touchstart', (e) => {
-        startY = e.touches[0].clientY;
-        headerHeight = header.offsetHeight;
-        isDragging = true;
-        header.style.transition = 'none'; // 拖拽时禁用动画
-    }, { passive: true });
-    
-    handle.addEventListener('touchmove', (e) => {
-        if (!isDragging) return;
-        const currentY = e.touches[0].clientY;
-        const deltaY = currentY - startY;
-        
-        // 向上拖拽：缩小 header，向下拖拽：恢复 header
-        const newHeight = Math.max(0, Math.min(headerHeight, headerHeight + deltaY));
-        header.style.height = newHeight + 'px';
-        header.style.overflow = 'hidden';
-        header.style.opacity = (newHeight / headerHeight).toString();
-        e.preventDefault();
-    }, { passive: false });
-    
-    handle.addEventListener('touchend', (e) => {
-        if (!isDragging) return;
-        isDragging = false;
-        header.style.transition = ''; // 恢复动画
-        
-        const endY = e.changedTouches[0].clientY;
-        const deltaY = endY - startY;
-        
-        if (deltaY < -DRAG_THRESHOLD) {
-            // 上滑超过阈值 → 隐藏
-            header.classList.add('header-hidden');
-        } else {
-            // 下滑或未超过阈值 → 恢复
-            header.classList.remove('header-hidden');
-            header.style.height = '';
-            header.style.opacity = '';
-        }
-        syncHeaderHiddenState();
-    }, { passive: true });
-    
-    // 双击 handle 切换显示/隐藏
-    handle.addEventListener('dblclick', () => {
-        header.classList.toggle('header-hidden');
-        syncHeaderHiddenState();
-    });
-})();
+// 频道名拖拽手柄已下线，由上方 mobileShareHud 统一接管共享舞台与悬浮 HUD 显隐
 
 // ====== 全屏模式自动隐藏 UI ======
 // 当侧边栏和聊天面板都收起时，1秒无触碰后自动隐藏顶部手柄和底部控制栏
@@ -3320,6 +3291,8 @@ function stopWatchingScreen() {
     hideSelfScreenPreviewPauseBtn();
     screenShareContainer.classList.add('hidden');
     screenShareContainer.classList.remove('self-preview-paused');
+    // RC (v2.67) BUGFIX(回归发现): 停止观看后刷新 RC UI（隐藏申请按钮/工具条/远端状态）
+    rcSyncUI();
     // 更新恢复条和参与者显示
     updateScreenShareBar();
     updateParticipantsDisplay();
@@ -3359,6 +3332,9 @@ function switchScreenView(targetUser) {
 
     // RC (v2.67): 切换到观看其他人 → 结束对原共享者的控制/申请
     rcStopIfViewingChanged(targetUser);
+    // BUGFIX(回归发现): 观看状态变化后刷新 RC UI —— 否则 idle 观看他人共享时
+    // #remoteControlBtn 永远 hidden（rcSyncUI 原本只在 RC socket 事件里被调用）
+    rcSyncUI();
     
     const stream = screenStreams.get(targetUser);
     if (!stream) {
@@ -3886,19 +3862,17 @@ function updateAudioButtons() {
     
     if (audioEnabled) {
         btn.innerHTML = `
-            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
-            <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+            <path d="M12 1a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+            <path d="M19 10v1a7 7 0 0 1-14 0v-1"></path>
             <line x1="12" y1="19" x2="12" y2="23"></line>
-            <line x1="8" y1="23" x2="16" y2="23"></line>
         `;
         toggleAudioBtn.classList.add('mic-active');
     } else {
         btn.innerHTML = `
-            <line x1="1" y1="1" x2="23" y2="23"></line>
-            <path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"></path>
-            <path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-1.11 3.5"></path>
+            <path d="M12 1a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+            <path d="M19 10v1a7 7 0 0 1-14 0v-1"></path>
             <line x1="12" y1="19" x2="12" y2="23"></line>
-            <line x1="8" y1="23" x2="16" y2="23"></line>
+            <line x1="1" y1="1" x2="23" y2="23"></line>
         `;
         toggleAudioBtn.classList.remove('mic-active');
     }
@@ -4562,14 +4536,15 @@ function updateScreenShareButton() {
     
     if (screenSharing) {
         btn.innerHTML = `
-            <rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
+            <rect x="2" y="3" width="20" height="14" rx="2"></rect>
+            <rect x="9" y="7" width="6" height="6" fill="currentColor" stroke="none"></rect>
             <line x1="8" y1="21" x2="16" y2="21"></line>
             <line x1="12" y1="17" x2="12" y2="21"></line>
         `;
         toggleScreenShareBtn.classList.add('screen-active');
     } else {
         btn.innerHTML = `
-            <rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
+            <rect x="2" y="3" width="20" height="14" rx="2"></rect>
             <line x1="8" y1="21" x2="16" y2="21"></line>
             <line x1="12" y1="17" x2="12" y2="21"></line>
         `;
@@ -4593,42 +4568,13 @@ async function toggleScreenShare() {
 async function startScreenShare() {
     try {
         const iOS = isIOS();
-        const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
-        
-        if (iOS && !isSafari) {
-            alert('⚠️ iOS需要使用 Safari 浏览器\n\n请在 Safari 中打开此页面\n\n当前浏览器：' + navigator.userAgent.substring(0, 50));
+        // 对齐测试环境(v2.69)：零弹窗直接进系统选择器
+        // （移除原 iOS 提示/确认 ×3 与 M18 共享范围 confirm 弹窗链）
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+            alert('此浏览器不支持屏幕共享');
             return;
         }
-        
-        if (iOS) {
-            if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
-                alert('❌ iOS不支持屏幕共享\n\n【原因】\niOS Safari和所有iOS浏览器都不支持 getDisplayMedia API，这是Apple的系统限制。\n\n【替代方案】\n1️⃣ 使用桌面电脑（Windows/Mac）进行屏幕共享\n2️⃣ 使用Android设备（支持Chrome）\n3️⃣ 使用腾讯会议、钉钉等原生App\n\n【开发建议】\n如需iOS屏幕共享，需要使用原生开发（React Native/Cordova），通过Native模块调用iOS的屏幕录制功能。');
-                return;
-            }
-            
-            const confirmed = confirm('📱 iOS屏幕共享\n\n⚠️ 注意：iOS Safari不支持标准屏幕共享API\n\niOS唯一的屏幕共享方式是：\n1. 从屏幕底部向上滑动\n2. 点击屏幕录制按钮\n3. 选择此网页应用\n4. 开始录制\n\n此方式为屏幕录制，非真正的屏幕共享。\n\n是否继续尝试？');
-            if (!confirmed) {
-                return;
-            }
-        }
-        
-        // BUGFIX: M18 共享范围提示 — 引导用户选择"标签页"而非"窗口/整个屏幕"
-        // 避免浏览器外壳（地址栏/书签栏/其他标签）被共享出去，暴露隐私且观感差
-        if (!iOS) {
-            const tip = confirm(
-                '🖥️ 选择共享范围\n\n' +
-                '💡 最佳体验：在系统弹窗中选择「此标签页」\n' +
-                '→ 只共享本应用页面，不含地址栏/书签栏\n\n' +
-                '⚠️ 若选择「窗口」或「整个屏幕」：\n' +
-                '→ 浏览器外壳、其他标签页、任务栏都会暴露\n' +
-                '→ 观看者会看到与截图示例相同的"整窗口"画面\n\n' +
-                '是否继续共享？'
-            );
-            if (!tip) {
-                return;
-            }
-        }
-        
+
         let constraints = {
             video: true,
             audio: true  // 请求屏幕音频（需要选择"标签页"共享才能捕获声音）
@@ -4637,7 +4583,10 @@ async function startScreenShare() {
         if (!iOS) {
             constraints.video = {
                 cursor: 'always',
-                displaySurface: 'browser',  // 优先"标签页"共享，避免整个浏览器窗口/屏幕
+                // 按用户指令：优先整个屏幕共享（原 M18 时代 browser/标签页优先策略反转）。
+                // spec 约束只是预选提示、不限制用户选择 —— 选择器里仍可自选窗口/标签页
+                displaySurface: 'monitor',
+                monitorTypeSurfaces: 'include',  // 明确提供"整个屏幕"选项（不支持的浏览器忽略此键）
                 width: { ideal: 1920 },
                 height: { ideal: 1080 },
                 frameRate: { ideal: 60, max: 60 }
@@ -4752,20 +4701,14 @@ async function startScreenShare() {
         console.error('错误名称:', err.name);
         console.error('错误信息:', err.message);
         
-        const iOS = isIOS();
-        
-        if (iOS) {
-            alert('❌ iOS屏幕录制失败\n\n📋 完整检查清单：\n1. ✅ 使用 Safari 浏览器\n2. ✅ 设置 → 控制中心，添加"屏幕录制"\n3. ✅ 访问 HTTPS 网址\n4. ✅ 点击共享后选择"整个屏幕"\n5. ✅ 点击"开始直播"\n6. ✅ 授予"屏幕录制"权限\n\n💡 错误: ' + (err.name || 'Unknown') + ' - ' + (err.message || ''));
-        } else if (err.name === 'NotAllowedError') {
-            alert('您拒绝了屏幕共享权限，请重试');
-        } else if (err.name === 'NotFoundError') {
+        if (err && (err.name === 'NotAllowedError' || err.name === 'AbortError')) {
+            // 用户取消选择器 → 静默（与测试环境一致）
+        } else if (err && err.name === 'NotFoundError') {
             alert('未找到可共享的屏幕');
-        } else if (err.name === 'NotReadableError') {
+        } else if (err && err.name === 'NotReadableError') {
             alert('无法访问屏幕，请检查是否被其他应用占用');
-        } else if (err.name === 'OverconstrainedError') {
-            alert('无法满足视频约束，尝试其他方式');
         } else {
-            alert('无法共享屏幕\n\n' + err.name + ': ' + (err.message || '未知错误'));
+            alert('无法共享屏幕' + (err && err.name ? '（' + err.name + '）' : ''));
         }
     }
 }
