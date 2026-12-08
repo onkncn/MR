@@ -8,7 +8,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="语音频道">
     <title>语音频道</title>
-    <link rel="stylesheet" href="style.css?v=4bf83607">
+    <link rel="stylesheet" href="style.css?v=15bd83c0">
 </head>
 <body>
     <div id="lobby" class="lobby">
@@ -329,6 +329,14 @@
                 </button>
                 <span class="chat-title">聊天</span>
                 <span class="chat-sheet-hint hidden" id="chatSheetHint"></span>
+                <button id="chatFullscreenToggleBtn" class="chat-toggle-btn chat-fullscreen-toggle-btn hidden" title="全屏聊天">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <polyline points="15 3 21 3 21 9"></polyline>
+                        <polyline points="9 21 3 21 3 15"></polyline>
+                        <line x1="21" y1="3" x2="14" y2="10"></line>
+                        <line x1="3" y1="21" x2="10" y2="14"></line>
+                    </svg>
+                </button>
                 <!-- M44: 移动端/横屏抽屉统一成员入口 -->
                 <button id="mobileMembersBtn" class="chat-toggle-btn mobile-members-btn hidden" title="频道成员">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -629,8 +637,8 @@
         </div>
     </div>
     <script src="/socket.io/socket.io.js"></script>
-    <script src="app.js?v=505a6529"></script>
+    <script src="app.js?v=402f2509"></script>
     <!-- M30: 版本角标 — 方便确认手机加载的版本（排查缓存问题） -->
-    <div id="appVersionTag" style="position:fixed;right:calc(env(safe-area-inset-right, 0px) + 8px);bottom:calc(env(safe-area-inset-bottom, 0px) + 100px);font-size:10px;color:rgba(255,255,255,0.4);background:rgba(0,0,0,0.35);padding:2px 7px;border-radius:4px;z-index:400;pointer-events:none;font-family:monospace;">v3.1.0</div>
+    <div id="appVersionTag" style="position:fixed;right:calc(env(safe-area-inset-right, 0px) + 8px);bottom:calc(env(safe-area-inset-bottom, 0px) + 100px);font-size:10px;color:rgba(255,255,255,0.4);background:rgba(0,0,0,0.35);padding:2px 7px;border-radius:4px;z-index:400;pointer-events:none;font-family:monospace;">v3.1.1</div>
 </body>
 </html>

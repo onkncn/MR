@@ -338,6 +338,7 @@ const CHAT_EMOJIS = ['😀','😂','😊','😍','😎','🤔','😅','😭','�
 const chatFileBtn = document.getElementById('chatFileBtn');
 const chatPreviewArea = document.getElementById('chatPreviewArea');
 const chatCollapseBtn = document.getElementById('chatCollapseBtn');
+const chatFullscreenToggleBtn = document.getElementById('chatFullscreenToggleBtn');
 // M44: 移动端全屏聊天页成员面板（v2.39）— 仿飞书
 const mobileMembersBtn = document.getElementById('mobileMembersBtn');
 const mobileMembersBadge = document.getElementById('mobileMembersBadge');
@@ -763,6 +764,69 @@ const mobileChatBtn = document.getElementById('mobileChatBtn');
 const chatSheetHandle = document.getElementById('chatSheetHandle');
 const chatSheetHint = document.getElementById('chatSheetHint');
 
+// v3.1.1: iPhone Duo 展开竖屏（669×867~951）支持「上下分屏协同 / 全屏聊天」双态切换
+let duoChatUserFullscreen = false;
+
+function isDuoInnerPortrait() {
+    const ds = document.documentElement.dataset.duoScreen || '';
+    if (ds === 'duo-inner-portrait') return true;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    return h > w && w >= 540 && w <= 700 && (w / Math.max(h, 1)) >= 0.6;
+}
+
+function updateDuoFullscreenBtnUI(isFull) {
+    if (!chatFullscreenToggleBtn) return;
+    const mode = isFull ? 'full' : 'split';
+    if (chatFullscreenToggleBtn.dataset.mode === mode) return;
+    chatFullscreenToggleBtn.dataset.mode = mode;
+    chatFullscreenToggleBtn.title = isFull ? '恢复分屏' : '全屏聊天';
+    chatFullscreenToggleBtn.innerHTML = isFull
+        ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="4 14 10 14 10 20"></polyline><polyline points="20 10 14 10 14 4"></polyline><line x1="14" y1="10" x2="21" y2="3"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>'
+        : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>';
+}
+
+function syncDuoPortraitChatMode() {
+    if (!room || !chatPanel) return;
+    const expanded = chatPanel.classList.contains('mobile-expanded');
+    const duoInner = isDuoInnerPortrait();
+    if (expanded && duoInner) {
+        const vv = window.visualViewport;
+        const kbOpen = !!(vv && vv.height < (window.innerHeight - 60));
+        const wantFull = duoChatUserFullscreen || kbOpen;
+        chatPanel.classList.toggle('mobile-fullscreen', wantFull);
+        room.classList.toggle('duo-portrait-chat-split', !wantFull);
+        if (chatFullscreenToggleBtn) chatFullscreenToggleBtn.classList.remove('hidden');
+        updateDuoFullscreenBtnUI(wantFull);
+        if (!wantFull) {
+            chatPanel.style.height = '';
+            chatPanel.style.minHeight = '';
+            chatPanel.style.maxHeight = '';
+            chatPanel.style.top = '';
+            chatPanel.style.bottom = '';
+            chatPanel.style.zIndex = '';
+            showMainContentOnKbClose();
+        }
+    } else {
+        room.classList.remove('duo-portrait-chat-split');
+        if (chatFullscreenToggleBtn) chatFullscreenToggleBtn.classList.add('hidden');
+        if (!expanded) duoChatUserFullscreen = false;
+    }
+}
+
+if (chatFullscreenToggleBtn) {
+    chatFullscreenToggleBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!isDuoInnerPortrait() || !chatPanel.classList.contains('mobile-expanded')) return;
+        duoChatUserFullscreen = !duoChatUserFullscreen;
+        syncDuoPortraitChatMode();
+        if (typeof syncChatKeyboardViewport === 'function') syncChatKeyboardViewport();
+        setTimeout(() => {
+            if (chatMessages) chatMessages.scrollTop = chatMessages.scrollHeight;
+        }, 120);
+    });
+}
+
 function isPortraitMobile() {
     // M47: 用宽高比判断更可靠（v2.42）— 部分安卓 WebView 的 orientation media query 不可靠
     return window.innerWidth <= 768
@@ -803,9 +867,18 @@ function expandMobileChat() {
     // 展开聊天时自动关闭更多菜单与音量浮层，防止浮层堆叠
     if (typeof window.__closeMoreMenu === 'function') window.__closeMoreMenu();
     document.querySelectorAll('.control-btn-wrapper.active').forEach(w => w.classList.remove('active'));
-    // M44 + v3.1.0: 竖屏全屏聊天 & 横屏右抽屉统一把成员收进右上角按钮，最大化消息阅读空间
+    // M44 + v3.1.1: 竖屏窄屏全屏聊天；Duo 展开竖屏（669×867~951）默认上下分屏保留视频与控制胶囊；横屏右抽屉
     const isPortrait = window.innerWidth <= 768 && window.innerHeight > window.innerWidth;
-    chatPanel.classList.toggle('mobile-fullscreen', isPortrait);
+    duoChatUserFullscreen = false;
+    if (isPortrait && !isDuoInnerPortrait()) {
+        chatPanel.classList.add('mobile-fullscreen');
+        room.classList.remove('duo-portrait-chat-split');
+    } else if (isDuoInnerPortrait()) {
+        syncDuoPortraitChatMode();
+    } else {
+        chatPanel.classList.remove('mobile-fullscreen');
+        room.classList.remove('duo-portrait-chat-split');
+    }
     onlineUsersSection.classList.add('hidden');
     if (mobileMembersBtn) mobileMembersBtn.classList.remove('hidden');
     buildMobileMembersList();
@@ -829,8 +902,11 @@ function expandMobileChat() {
 
 function collapseMobileChat() {
     if (!chatPanel.classList.contains('mobile-expanded')) return;
+    duoChatUserFullscreen = false;
     chatPanel.classList.remove('mobile-expanded');
     chatPanel.classList.remove('mobile-fullscreen');
+    room.classList.remove('duo-portrait-chat-split');
+    if (chatFullscreenToggleBtn) chatFullscreenToggleBtn.classList.add('hidden');
     // M47: 收起时清理键盘避让残留内联样式（v2.42）
     chatPanel.style.height = '';
     chatPanel.style.minHeight = '';
@@ -985,17 +1061,21 @@ function showMainContentOnKbClose() {
 function syncChatKeyboardViewport() {
     const vv = window.visualViewport;
     if (!vv || !chatPanel) return;
-    // 仅在竖屏全屏聊天或软键盘真实弹出时接管视口高度；横屏抽屉未弹键盘时绝不隐藏主内容和控制栏！
+    // Duo 展开竖屏分屏态且未弹键盘时：严禁接管高度和隐藏主内容/控制胶囊；仅在全屏态或软键盘真实弹出时接管！
     const shouldTakeoverViewport = (vvObj) => {
         if (!chatPanel.classList.contains('mobile-expanded') || window.innerWidth > 1024) return false;
         const isPortrait = window.innerHeight > window.innerWidth;
         const kbOpen = vvObj && vvObj.height < (window.innerHeight - 60);
+        if (isDuoInnerPortrait()) {
+            return duoChatUserFullscreen || kbOpen;
+        }
         return isPortrait || kbOpen;
     };
     clearTimeout(kbSettleTimer);
     kbSettleTimer = setTimeout(() => {
         const vv2 = window.visualViewport;
         if (!vv2 || !chatPanel) return;
+        syncDuoPortraitChatMode();
         if (shouldTakeoverViewport(vv2)) {
             chatPanel.style.height = vv2.height + 'px';
             chatPanel.style.minHeight = vv2.height + 'px';
@@ -1009,6 +1089,7 @@ function syncChatKeyboardViewport() {
         }
     }, 400);
     ensureChatPanelFullscreen();
+    syncDuoPortraitChatMode();
     if (shouldTakeoverViewport(vv)) {
         chatPanel.style.height = vv.height + 'px';
         chatPanel.style.minHeight = vv.height + 'px';
@@ -1032,13 +1113,16 @@ function syncChatKeyboardViewport() {
     }
 }
 
-// M50: 竖屏展开态面板强制全屏（v2.45）— 任何路径（含历史遗留 bottom sheet 状态）
-// 只要移动端展开 + 竖屏，就补上 mobile-fullscreen，确保主内容区（共享视频）被盖住
+// M50 + v3.1.1: 窄竖屏展开态强制全屏；Duo 展开竖屏仅在用户全屏或软键盘弹出时进入全屏
 function ensureChatPanelFullscreen() {
     if (!chatPanel) return;
     if (!chatPanel.classList.contains('mobile-expanded')) return;
     if (window.innerWidth > 1024) return;
     const isPortrait = window.innerHeight > window.innerWidth;
+    if (isDuoInnerPortrait()) {
+        syncDuoPortraitChatMode();
+        return;
+    }
     if (isPortrait && !chatPanel.classList.contains('mobile-fullscreen')) {
         chatPanel.classList.add('mobile-fullscreen');
         if (onlineUsersSection) onlineUsersSection.classList.add('hidden');
@@ -1068,8 +1152,13 @@ const SAFE_AREA_THRESHOLD = 20; // padding-bottom 明显不足则视为 env() �
 function applySafeAreaBottom() {
     const area = document.querySelector('.chat-input-area');
     if (!area) return;
-    // 仅移动端窄屏 + 触摸设备需要兜底
-    if (window.innerWidth > 768 || !('ontouchstart' in window)) return;
+    // iOS 与 Duo 展开竖屏原生支持 env(safe-area-inset-bottom)，不硬写 30px 内联值
+    if (isIOS() || isDuoInnerPortrait() || window.innerWidth > 768 || !('ontouchstart' in window)) {
+        if (area.style.paddingBottom && area.style.paddingBottom.indexOf('env') === -1) {
+            area.style.paddingBottom = '';
+        }
+        return;
+    }
     const cs = getComputedStyle(area);
     const pb = parseFloat(cs.paddingBottom) || 0;
     const mb = parseFloat(cs.marginBottom) || 0;
@@ -5302,10 +5391,16 @@ window.addEventListener('orientationchange', () => {
 });
 window.addEventListener('resize', () => {
     if (isDrawerOrMobile()) updateOrientationBtnIcon();
-    // M44 + v3.1.0: 旋转时保持竖屏全屏与横屏右抽屉统一的成员按钮体验
+    // M44 + v3.1.1: 旋转时同步竖屏全屏 / Duo 展开竖屏分屏 / 横屏右抽屉状态
     if (chatPanel && chatPanel.classList.contains('mobile-expanded')) {
         const isPortrait = window.innerWidth <= 768 && window.innerHeight > window.innerWidth;
-        chatPanel.classList.toggle('mobile-fullscreen', isPortrait);
+        if (isDuoInnerPortrait()) {
+            syncDuoPortraitChatMode();
+        } else {
+            room.classList.remove('duo-portrait-chat-split');
+            if (chatFullscreenToggleBtn) chatFullscreenToggleBtn.classList.add('hidden');
+            chatPanel.classList.toggle('mobile-fullscreen', isPortrait);
+        }
         if (isDrawerOrMobile()) {
             onlineUsersSection.classList.add('hidden');
             if (mobileMembersBtn) mobileMembersBtn.classList.remove('hidden');
@@ -5315,6 +5410,8 @@ window.addEventListener('resize', () => {
             if (mobileMembersBtn) mobileMembersBtn.classList.add('hidden');
             closeMobileMembersPanel();
         }
+    } else {
+        room.classList.remove('duo-portrait-chat-split');
     }
     // M47: 旋转/窗口变化时重新计算键盘避让，清理残留内联高度（v2.42）
     if (typeof syncChatKeyboardViewport === 'function') syncChatKeyboardViewport();

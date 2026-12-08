@@ -3513,9 +3513,9 @@ body {
         padding: 12px 14px;
     }
     .chat-panel.mobile-fullscreen .chat-header {
-        padding: calc(12px + env(safe-area-inset-top, 0px)) 12px 12px;
+        padding: calc(12px + env(safe-area-inset-top, 0px)) 14px 12px !important;
         border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-        background: rgba(34, 35, 38, 0.90);
+        background: rgba(34, 35, 38, 0.92);
     }
     .chat-panel.mobile-fullscreen .chat-title {
         font-size: 17px;
@@ -3688,9 +3688,9 @@ body {
         transition: opacity 0.25s ease 0.1s;
     }
     
-    /* 展开态聊天 header 更紧凑 */
-    .chat-panel.mobile-expanded .chat-header {
-        padding-top: 4px;
+    /* 展开态聊天 header（仅非全屏态紧凑；全屏态由上方 !important 严格保留顶部安全区避让） */
+    .chat-panel.mobile-expanded:not(.mobile-fullscreen) .chat-header {
+        padding: 10px 14px;
     }
     
     /* 展开时显示返回按钮，收起时隐藏 */
@@ -3712,15 +3712,19 @@ body {
         font-size: 14px;
     }
     
-    /* M49: 移动端工具栏移到输入框下方（v2.44）— 对齐飞书键盘弹出时
-       "输入框在上、工具栏贴键盘在上方"的布局（飞书工具栏在输入框正下方）。
-       桌面端保持工具栏在输入框上方不动。 */
+    /* M49: 移动端工具栏移到输入框下方 — 同步把分隔线改到工具栏顶部，去掉悬空的底部 border-bottom */
     .chat-input-area .chat-input,
     .chat-input-area .chat-send-btn {
         order: 4;
     }
     .chat-input-area .chat-toolbar {
         order: 5;
+        border-bottom: none;
+        border-top: 1px solid rgba(255, 255, 255, 0.06);
+        padding-top: 6px;
+        padding-bottom: 0;
+        margin-top: 4px;
+        margin-bottom: 0;
     }
     
     .chat-file-btn,
@@ -5194,11 +5198,8 @@ body {
     right: env(safe-area-inset-right, 0px);
     width: auto;
   }
-  .chat-panel.mobile-fullscreen {
-    padding-top: env(safe-area-inset-top, 0px);
-  }
   .chat-panel .chat-input-area {
-    padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
   }
 }
 
@@ -5232,7 +5233,12 @@ body {
   gap: 6px;
 }
 
-/* ③ Duo 内屏竖（669×867~951, sat=82, sab=34）：宽裕方屏 + 居中底部聊天卡片 + 多列成员 */
+/* ③ Duo 内屏展开竖屏（669×867 SVH / 669×902 LVH / 669×951 standalone, sat=82, sab=34）：
+   大尺寸近方形展开屏专属「上下分屏协同」聊天与语音控制体验：
+   - 聊天收起态：底部语音控制胶囊居中、48px 舒适圆钮、严格避让底部手势条（z-index: 400）
+   - 聊天展开态（默认上下分屏）：上半屏 46dvh 保留共享画面/语音成员 + 悬浮控制胶囊贴于聊天顶缘上方；
+     下半屏 54dvh 为宽裕毛玻璃聊天区（40×40 顶栏操作钮 + 42×42 发送钮 + 38×38 工具栏触控热区）
+   - 全屏聊天态（点右上角全屏钮或弹出软键盘自动进入）：顶栏严格避让 sat+12px，绝不埋进 82px 状态栏 */
 .room[data-duo-screen="duo-inner-portrait"] .sidebar-left {
   width: 268px;
 }
@@ -5241,14 +5247,134 @@ body {
   justify-content: center;
   gap: 18px;
 }
-.room[data-duo-screen="duo-inner-portrait"] .chat-panel:not(.mobile-fullscreen) {
-  max-width: 540px;
-  margin-inline: auto;
-  border-radius: 20px 20px 0 0;
+.room[data-duo-screen="duo-inner-portrait"] .main-controls {
+  z-index: 410;
+  padding: 8px 12px;
+  gap: 10px;
+  bottom: max(20px, calc(env(safe-area-inset-bottom, 0px) + 12px));
+  transition: bottom 260ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 220ms ease, transform 220ms ease;
+}
+.room[data-duo-screen="duo-inner-portrait"] .main-controls .control-btn {
+  min-width: 46px;
+  min-height: 46px;
+  width: 46px;
+  height: 46px;
+}
+
+/* 展开竖屏上下分屏聊天打开时：上半屏展示舞台 + 控制胶囊上移停靠在聊天面板正上方，一边看屏幕/控麦一边聊 */
+.room[data-duo-screen="duo-inner-portrait"].duo-portrait-chat-split .current-channel {
+  flex: 0 0 46dvh;
+  max-height: 46dvh;
+  padding-bottom: 66px;
+}
+.room[data-duo-screen="duo-inner-portrait"].duo-portrait-chat-split.mobile-share-stage .screen-share-container:not(.hidden) {
+  height: 46dvh !important;
+  bottom: auto !important;
+}
+.room[data-duo-screen="duo-inner-portrait"].duo-portrait-chat-split.mobile-share-stage .screen-share-bar {
+  bottom: calc(54dvh + 66px) !important;
+}
+.room[data-duo-screen="duo-inner-portrait"].duo-portrait-chat-split .main-controls {
+  bottom: calc(54dvh + 10px) !important;
+  padding: 6px 10px;
+  gap: 8px;
+  z-index: 430 !important;
+}
+.room[data-duo-screen="duo-inner-portrait"].duo-portrait-chat-split .main-controls .control-btn {
+  min-width: 42px;
+  min-height: 42px;
+  width: 42px;
+  height: 42px;
+}
+
+/* Duo 展开竖屏：半屏分屏聊天面板样式（54dvh、圆角毛玻璃卡片） */
+.room[data-duo-screen="duo-inner-portrait"] .chat-panel.mobile-expanded:not(.mobile-fullscreen) {
+  top: auto !important;
+  bottom: 0 !important;
+  left: 0;
+  right: 0;
+  width: 100%;
+  max-width: none;
+  height: 54dvh !important;
+  min-height: 320px !important;
+  max-height: 54dvh !important;
+  margin-inline: 0;
+  border-radius: 22px 22px 0 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(30, 31, 34, 0.94);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  box-shadow: 0 -10px 36px rgba(0, 0, 0, 0.48);
+  z-index: 420;
 }
 .room[data-duo-screen="duo-inner-portrait"] .chat-panel.mobile-fullscreen {
   max-width: none;
   border-radius: 0;
+  height: 100dvh;
+  min-height: 100dvh;
+  max-height: 100dvh;
+  background: #1c1d20;
+  z-index: 500;
+}
+.room[data-duo-screen="duo-inner-portrait"] .chat-panel.mobile-expanded .chat-header {
+  gap: 10px;
+  padding: 10px 16px;
+}
+.room[data-duo-screen="duo-inner-portrait"] .chat-panel.mobile-fullscreen .chat-header {
+  padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px 12px !important;
+}
+.room[data-duo-screen="duo-inner-portrait"] .chat-panel.mobile-expanded #chatCollapseBtn,
+.room[data-duo-screen="duo-inner-portrait"] .chat-panel.mobile-expanded #chatFullscreenToggleBtn,
+.room[data-duo-screen="duo-inner-portrait"] .chat-panel.mobile-expanded #mobileMembersBtn {
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  min-height: 40px;
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+}
+.room[data-duo-screen="duo-inner-portrait"] .chat-panel.mobile-expanded #chatFullscreenToggleBtn {
+  margin-left: auto;
+}
+.room[data-duo-screen="duo-inner-portrait"] .chat-panel.mobile-expanded #mobileMembersBtn {
+  margin-left: 0;
+}
+.room[data-duo-screen="duo-inner-portrait"] .chat-panel .chat-messages {
+  padding: 12px 18px;
+}
+.room[data-duo-screen="duo-inner-portrait"] .chat-panel .chat-message {
+  max-width: 72%;
+}
+.room[data-duo-screen="duo-inner-portrait"] .chat-panel .chat-input-area {
+  padding: 10px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+  gap: 10px;
+}
+.room[data-duo-screen="duo-inner-portrait"] .chat-panel .chat-input {
+  min-height: 42px;
+  padding: 10px 14px;
+  font-size: 16px;
+  border-radius: 14px;
+}
+.room[data-duo-screen="duo-inner-portrait"] .chat-panel .chat-send-btn {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+}
+.room[data-duo-screen="duo-inner-portrait"] .chat-panel .chat-toolbar {
+  gap: 8px;
+  padding-top: 8px;
+}
+.room[data-duo-screen="duo-inner-portrait"] .chat-panel .chat-toolbar-btn,
+.room[data-duo-screen="duo-inner-portrait"] .chat-panel .chat-toolbar .chat-file-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+}
+.room[data-duo-screen="duo-inner-portrait"] .chat-panel .chat-toolbar-btn svg,
+.room[data-duo-screen="duo-inner-portrait"] .chat-panel .chat-toolbar .chat-file-btn svg {
+  width: 20px;
+  height: 20px;
 }
 
 /* ④ Duo 外屏横（594×368 / 678×466, sab=21）：超矮横屏紧凑排布 + 胶囊高于手势条 */
