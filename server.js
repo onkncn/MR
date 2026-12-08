@@ -223,6 +223,61 @@ const activeUsernames = new Set();
 // S4: 速率限制
 const rateLimitMap = new Map(); // key -> { count, resetAt }
 
+// v3.2.0: 直接语音呼叫（双方均不在频道中 → 呼叫接听后自动新建频道并放入双方）
+const pendingDirectCalls = new Map(); // callId -> { id, caller, callee, createdAt, timer }
+
+function emitToUser(username, event, payload) {
+  const sids = userSockets.get(username);
+  if (!sids) return false;
+  let sent = false;
+  for (const sid of sids) {
+    const s = io.sockets.sockets.get(sid);
+    if (s) {
+      s.emit(event, payload);
+      sent = true;
+    }
+  }
+  return sent;
+}
+
+function isUserInAnyChannel(username) {
+  for (const ch of channels.values()) {
+    if (ch.users && ch.users.has(username)) return true;
+  }
+  return false;
+}
+
+function findPendingCallForUser(username) {
+  for (const call of pendingDirectCalls.values()) {
+    if (call.caller === username || call.callee === username) return call;
+  }
+  return null;
+}
+
+function sendDirectCallPush(targetUser, caller) {
+  if (!webPush) return;
+  let subs = [];
+  try { subs = readPushSubs().filter((x) => x && x.endpoint && x.user === targetUser); } catch (e) { return; }
+  if (!subs.length) return;
+  const payload = JSON.stringify({ title: '📞 语音呼叫', body: `${caller} 邀请你语音通话，点击接听` });
+  for (const sub of subs) {
+    try { webPush.sendNotification({ endpoint: sub.endpoint, keys: sub.keys }, payload, { TTL: 30 }).catch(() => {}); }
+    catch (e) {}
+  }
+}
+
+function cancelPendingCallsForUser(username, reason, msgForOther) {
+  for (const [callId, call] of pendingDirectCalls) {
+    if (call.caller === username || call.callee === username) {
+      clearTimeout(call.timer);
+      pendingDirectCalls.delete(callId);
+      const other = call.caller === username ? call.callee : call.caller;
+      emitToUser(other, 'direct-call-ended', { callId, reason, message: msgForOther });
+      emitToUser(username, 'direct-call-ended', { callId, reason, message: '' });
+    }
+  }
+}
+
 // 启动时为空频道恢复删除计时器（服务器重启后 deleteTimers 会丢失）
 for (const [channelId, channel] of channels) {
   if (channel.users.size === 0) {
@@ -423,6 +478,9 @@ io.on('connection', (socket) => {
       return socket.emit('join-error', '密码错误');
     }
 
+    // 若用户此时仍有未接听的直接呼叫，加入其他频道时自动取消该呼叫
+    cancelPendingCallsForUser(userId, 'busy', `${userId} 已加入其他频道`);
+
     socket.join(channelId);
     socket.currentChannel = channelId;
     socket.userId = userId;
@@ -477,6 +535,125 @@ io.on('connection', (socket) => {
     // 发送历史消息
     const history = channelMessages.get(channelId) || [];
     socket.emit('chat-history', history);
+  });
+
+  // ====== v3.2.0: 直接语音呼叫（双方均不在频道中 → 接听后自动新建频道拉入双方） ======
+  socket.on('direct-call-request', (data) => {
+    if (!socket.username) return;
+    if (!checkRate(socket, 'direct-call', 10)) {
+      return socket.emit('direct-call-error', '呼叫过于频繁，请稍后再试');
+    }
+    const caller = socket.username;
+    const targetUser = data && typeof data.targetUser === 'string' ? data.targetUser.trim() : '';
+    if (!targetUser || targetUser === caller) {
+      return socket.emit('direct-call-error', '无效的呼叫对象');
+    }
+    if (isUserInAnyChannel(caller)) {
+      return socket.emit('direct-call-error', '你当前已在频道中，请先离开频道或直接分享频道邀请');
+    }
+    if (!userSockets.has(targetUser) || userSockets.get(targetUser).size === 0) {
+      return socket.emit('direct-call-error', `${targetUser} 当前不在线`);
+    }
+    if (isUserInAnyChannel(targetUser)) {
+      return socket.emit('direct-call-error', `${targetUser} 已在频道中，可直接加入对方所在频道`);
+    }
+    if (findPendingCallForUser(caller)) {
+      return socket.emit('direct-call-error', '你当前已有正在进行的呼叫');
+    }
+    if (findPendingCallForUser(targetUser)) {
+      return socket.emit('direct-call-error', `${targetUser} 正在通话呼叫中，请稍候再试`);
+    }
+
+    const callId = 'call_' + crypto.randomBytes(6).toString('hex');
+    const timer = setTimeout(() => {
+      const existing = pendingDirectCalls.get(callId);
+      if (!existing) return;
+      pendingDirectCalls.delete(callId);
+      emitToUser(existing.caller, 'direct-call-ended', { callId, reason: 'timeout', message: `${existing.callee} 暂时无人接听` });
+      emitToUser(existing.callee, 'direct-call-ended', { callId, reason: 'timeout', message: `未接听 ${existing.caller} 的语音呼叫` });
+    }, 30000);
+
+    pendingDirectCalls.set(callId, {
+      id: callId,
+      caller,
+      callee: targetUser,
+      createdAt: Date.now(),
+      timer
+    });
+
+    console.log(`[DirectCall] ${caller} 呼叫 ${targetUser} (${callId})`);
+    emitToUser(caller, 'direct-call-outgoing', { callId, targetUser });
+    emitToUser(targetUser, 'direct-call-incoming', { callId, fromUser: caller });
+    sendDirectCallPush(targetUser, caller);
+  });
+
+  socket.on('direct-call-cancel', (data) => {
+    if (!socket.username) return;
+    const callId = data && data.callId;
+    const call = callId ? pendingDirectCalls.get(callId) : findPendingCallForUser(socket.username);
+    if (!call || call.caller !== socket.username) return;
+    clearTimeout(call.timer);
+    pendingDirectCalls.delete(call.id);
+    console.log(`[DirectCall] ${call.caller} 取消呼叫 ${call.callee} (${call.id})`);
+    emitToUser(call.caller, 'direct-call-ended', { callId: call.id, reason: 'cancelled', message: '已取消语音呼叫' });
+    emitToUser(call.callee, 'direct-call-ended', { callId: call.id, reason: 'cancelled', message: `${call.caller} 已取消呼叫` });
+  });
+
+  socket.on('direct-call-reject', (data) => {
+    if (!socket.username) return;
+    const callId = data && data.callId;
+    const call = callId ? pendingDirectCalls.get(callId) : findPendingCallForUser(socket.username);
+    if (!call || call.callee !== socket.username) return;
+    clearTimeout(call.timer);
+    pendingDirectCalls.delete(call.id);
+    console.log(`[DirectCall] ${call.callee} 拒绝了 ${call.caller} 的呼叫 (${call.id})`);
+    emitToUser(call.caller, 'direct-call-ended', { callId: call.id, reason: 'rejected', message: `${call.callee} 拒绝了语音呼叫` });
+    emitToUser(call.callee, 'direct-call-ended', { callId: call.id, reason: 'rejected', message: '已拒绝呼叫' });
+  });
+
+  socket.on('direct-call-accept', (data) => {
+    if (!socket.username) return;
+    const callId = data && data.callId;
+    const call = callId ? pendingDirectCalls.get(callId) : findPendingCallForUser(socket.username);
+    if (!call || call.callee !== socket.username) {
+      return socket.emit('direct-call-error', '呼叫已失效或已取消');
+    }
+    clearTimeout(call.timer);
+    pendingDirectCalls.delete(call.id);
+
+    if (!userSockets.has(call.caller) || userSockets.get(call.caller).size === 0) {
+      return socket.emit('direct-call-ended', { callId: call.id, reason: 'offline', message: `${call.caller} 已离线` });
+    }
+
+    // 默认新建一个专属语音频道，将双方自动放入频道中
+    const channelId = generateRoomId();
+    const rawName = `${call.caller} & ${call.callee} 的语音`;
+    const channelName = rawName.length > 30 ? rawName.slice(0, 30) : rawName;
+    channels.set(channelId, {
+      id: channelId,
+      name: channelName,
+      users: new Set(),
+      password: null,
+      owner: call.caller,
+      createdAt: Date.now(),
+      personTime: 0
+    });
+    saveChannels();
+
+    const channelPayload = {
+      id: channelId,
+      name: channelName,
+      users: [],
+      hasPassword: false,
+      owner: call.caller,
+      personTime: 0,
+      pendingDelete: false
+    };
+    io.emit('channel-created', channelPayload);
+
+    console.log(`[DirectCall] ${call.callee} 接听 ${call.caller}，自动创建频道 ${channelName} (${channelId})`);
+    emitToUser(call.caller, 'direct-call-accepted', { callId: call.id, channel: channelPayload, autoOpenMic: true });
+    emitToUser(call.callee, 'direct-call-accepted', { callId: call.id, channel: channelPayload, autoOpenMic: true });
   });
 
   // 生成邀请链接
@@ -1030,6 +1207,8 @@ io.on('connection', (socket) => {
           socket.broadcast.emit('user-offline', { name: socket.username });
           // 清理 IP 记录（仅在完全断开时）
           userIps.delete(socket.username);
+          // 清理未接听的直接语音呼叫
+          cancelPendingCallsForUser(socket.username, 'offline', `${socket.username} 已离线`);
         }
       }
     }

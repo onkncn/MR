@@ -6156,6 +6156,238 @@ body {
     color: #dcfce7;
 }
 
+/* ====== v3.2.0 直接语音拉人（双方均不在频道中 → 呼叫接听后自动建频道入房） ====== */
+.idle-online-section {
+    margin-top: 18px;
+    width: min(380px, calc(100% - 24px));
+    background: rgba(42, 43, 46, 0.72);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 18px;
+    padding: 12px 14px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.34);
+    text-align: left;
+}
+.idle-online-section.hidden {
+    display: none !important;
+}
+.idle-online-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+}
+.idle-online-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--g-txt-1);
+}
+.idle-online-count {
+    font-size: 11px;
+    font-weight: 600;
+    color: #4ade80;
+    background: rgba(74, 222, 128, 0.14);
+    border: 1px solid rgba(74, 222, 128, 0.28);
+    border-radius: 999px;
+    padding: 1px 8px;
+}
+.idle-online-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 210px;
+    overflow-y: auto;
+}
+.idle-online-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+}
+.idle-online-avatar {
+    position: relative;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #4b4d54, #37393f);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: #f0f1f3;
+    font-size: 14px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+.idle-online-avatar::after {
+    content: '';
+    position: absolute;
+    right: -1px;
+    bottom: -1px;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #4ade80;
+    border: 2px solid #2a2b2e;
+}
+.idle-online-name {
+    flex: 1;
+    min-width: 0;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--g-txt-0);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.idle-call-btn,
+.online-user-call-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 6px 12px;
+    min-height: 32px;
+    border-radius: 999px;
+    border: 1px solid rgba(74, 222, 128, 0.35);
+    background: rgba(74, 222, 128, 0.15);
+    color: #4ade80;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+    touch-action: manipulation;
+    transition: background 140ms ease, transform 140ms ease;
+}
+.idle-call-btn:active,
+.online-user-call-btn:active {
+    transform: scale(0.95);
+    background: rgba(74, 222, 128, 0.28);
+}
+@media (hover: hover) and (pointer: fine) {
+    .idle-call-btn:hover,
+    .online-user-call-btn:hover {
+        background: rgba(74, 222, 128, 0.24);
+    }
+}
+.online-user-call-btn {
+    margin-left: auto;
+    padding: 4px 10px;
+    min-height: 28px;
+}
+
+/* 矮横屏（如 Duo 外屏横 594×368）紧凑卡片高度 */
+.room[data-duo-screen="duo-outer-landscape"] .idle-online-section {
+    margin-top: 8px;
+    padding: 8px 10px;
+}
+.room[data-duo-screen="duo-outer-landscape"] .idle-online-list {
+    max-height: 92px;
+}
+
+/* 语音呼叫/来电毛玻璃弹窗 */
+.direct-call-modal {
+    z-index: 10050;
+}
+.direct-call-card {
+    max-width: 340px;
+    width: calc(100% - 32px);
+    padding: 28px 22px 22px;
+    text-align: center;
+    align-items: center;
+    gap: 10px;
+}
+.direct-call-avatar-wrap {
+    position: relative;
+    width: 72px;
+    height: 72px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 6px;
+}
+.direct-call-pulse {
+    position: absolute;
+    inset: -8px;
+    border-radius: 50%;
+    border: 2px solid rgba(74, 222, 128, 0.45);
+    animation: directCallPulse 1.6s ease-out infinite;
+    pointer-events: none;
+}
+@keyframes directCallPulse {
+    0% { transform: scale(0.88); opacity: 0.9; }
+    100% { transform: scale(1.32); opacity: 0; }
+}
+.direct-call-avatar {
+    width: 72px;
+    height: 72px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #52545c, #383a40);
+    border: 2px solid rgba(255, 255, 255, 0.18);
+    color: #ffffff;
+    font-size: 28px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+}
+.direct-call-title {
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--g-txt-0);
+}
+.direct-call-sub {
+    font-size: 13px;
+    color: var(--g-txt-1);
+    line-height: 1.45;
+    margin-bottom: 8px;
+}
+.direct-call-actions {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    width: 100%;
+    margin-top: 6px;
+}
+.direct-call-btn {
+    flex: 1;
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    touch-action: manipulation;
+    transition: transform 140ms ease, filter 140ms ease;
+}
+.direct-call-btn:active {
+    transform: scale(0.95);
+}
+.direct-call-btn.accept {
+    background: rgba(74, 222, 128, 0.22);
+    border-color: rgba(74, 222, 128, 0.48);
+    color: #4ade80;
+}
+.direct-call-btn.reject {
+    background: rgba(248, 113, 113, 0.20);
+    border-color: rgba(248, 113, 113, 0.44);
+    color: #f87171;
+}
+.direct-call-btn.hidden {
+    display: none !important;
+}
+
 /* ====== iOS 隐藏无效的「横竖屏切换」按钮并收拢共享画面顶部按钮间距 ====== */
 html.ios-device #toggleOrientationBtn,
 html.ios-device .orientation-btn,

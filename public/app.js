@@ -3421,12 +3421,247 @@ function updateOnlineUserList() {
         
         item.appendChild(avatar);
         item.appendChild(info);
+        // v3.2.0: 双方均不在频道中时，在桌面右侧在线用户列表也提供一键「语音拉TA」按钮
+        if (!currentChannel && !isSelf && !getUserChannel(name)) {
+            const callBtn = document.createElement('button');
+            callBtn.type = 'button';
+            callBtn.className = 'online-user-call-btn';
+            callBtn.title = `直接语音拉 ${name} 建频道通话`;
+            callBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path></svg><span>拉语音</span>';
+            callBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                startDirectVoiceCall(name);
+            });
+            item.appendChild(callBtn);
+        }
         fragment.appendChild(item);
     });
     
     onlineUsersList.innerHTML = '';
     onlineUsersList.appendChild(fragment);
+    renderIdleOnlineUsers();
 }
+
+// ====== v3.2.0: 均不在频道中时的「直接语音拉对方」 ======
+function getUserChannel(name) {
+    if (!name) return null;
+    for (const ch of channelList) {
+        if (ch && Array.isArray(ch.users) && ch.users.includes(name)) return ch;
+    }
+    return null;
+}
+
+function renderIdleOnlineUsers() {
+    const section = document.getElementById('idleOnlineSection');
+    const listEl = document.getElementById('idleOnlineList');
+    const countEl = document.getElementById('idleOnlineCount');
+    if (!section || !listEl || !countEl) return;
+
+    if (currentChannel || !userName) {
+        section.classList.add('hidden');
+        listEl.innerHTML = '';
+        return;
+    }
+
+    const idlePeers = [];
+    globalOnlineUsers.forEach((data, name) => {
+        if (!name || name === userName) return;
+        if (!getUserChannel(name)) {
+            idlePeers.push({ name, ip: data.ip || '' });
+        }
+    });
+    idlePeers.sort((a, b) => a.name.localeCompare(b.name));
+
+    countEl.textContent = String(idlePeers.length);
+    if (idlePeers.length === 0) {
+        section.classList.add('hidden');
+        listEl.innerHTML = '';
+        return;
+    }
+
+    const frag = document.createDocumentFragment();
+    idlePeers.forEach(({ name }) => {
+        const row = document.createElement('div');
+        row.className = 'idle-online-item';
+        row.dataset.idleUser = name;
+
+        const av = document.createElement('div');
+        av.className = 'idle-online-avatar';
+        av.textContent = name.charAt(0).toUpperCase();
+
+        const nm = document.createElement('span');
+        nm.className = 'idle-online-name';
+        nm.textContent = name;
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'idle-call-btn';
+        btn.dataset.callTarget = name;
+        btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path></svg><span>语音拉TA</span>';
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            startDirectVoiceCall(name);
+        });
+
+        row.appendChild(av);
+        row.appendChild(nm);
+        row.appendChild(btn);
+        frag.appendChild(row);
+    });
+
+    listEl.innerHTML = '';
+    listEl.appendChild(frag);
+    section.classList.remove('hidden');
+}
+
+const directCallModal = document.getElementById('directCallModal');
+const directCallAvatar = document.getElementById('directCallAvatar');
+const directCallTitle = document.getElementById('directCallTitle');
+const directCallSub = document.getElementById('directCallSub');
+const directCallAcceptBtn = document.getElementById('directCallAcceptBtn');
+const directCallRejectBtn = document.getElementById('directCallRejectBtn');
+const directCallCancelBtn = document.getElementById('directCallCancelBtn');
+
+let activeDirectCall = null; // { callId, role: 'caller'|'callee', peerName }
+let directCallRingTimer = null;
+let directCallRingCtx = null;
+
+function playRingChimeOnce() {
+    try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!directCallRingCtx || directCallRingCtx.state === 'closed') {
+            directCallRingCtx = new AudioCtx();
+        }
+        if (directCallRingCtx.state === 'suspended') {
+            directCallRingCtx.resume().catch(() => {});
+        }
+        const now = directCallRingCtx.currentTime;
+        [[523.25, 0, 0.22], [659.25, 0.24, 0.30]].forEach(([freq, offset, dur]) => {
+            const osc = directCallRingCtx.createOscillator();
+            const gain = directCallRingCtx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now + offset);
+            gain.gain.setValueAtTime(0.001, now + offset);
+            gain.gain.exponentialRampToValueAtTime(0.10, now + offset + 0.03);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + offset + dur);
+            osc.connect(gain);
+            gain.connect(directCallRingCtx.destination);
+            osc.start(now + offset);
+            osc.stop(now + offset + dur + 0.02);
+        });
+    } catch (e) {}
+}
+
+function startDirectCallRingtone() {
+    stopDirectCallRingtone();
+    playRingChimeOnce();
+    directCallRingTimer = setInterval(playRingChimeOnce, 2200);
+}
+
+function stopDirectCallRingtone() {
+    if (directCallRingTimer) {
+        clearInterval(directCallRingTimer);
+        directCallRingTimer = null;
+    }
+}
+
+function openDirectCallModal(role, peerName, callId) {
+    activeDirectCall = { callId, role, peerName };
+    if (!directCallModal) return;
+    if (directCallAvatar) directCallAvatar.textContent = (peerName || 'U').charAt(0).toUpperCase();
+    if (role === 'caller') {
+        if (directCallTitle) directCallTitle.textContent = `正在呼叫 ${peerName}…`;
+        if (directCallSub) directCallSub.textContent = '等待对方接听，接通后自动创建频道进入语音';
+        if (directCallCancelBtn) directCallCancelBtn.classList.remove('hidden');
+        if (directCallAcceptBtn) directCallAcceptBtn.classList.add('hidden');
+        if (directCallRejectBtn) directCallRejectBtn.classList.add('hidden');
+    } else {
+        if (directCallTitle) directCallTitle.textContent = `${peerName} 邀请你语音通话`;
+        if (directCallSub) directCallSub.textContent = '接听后将自动新建语音频道并进入通话';
+        if (directCallAcceptBtn) directCallAcceptBtn.classList.remove('hidden');
+        if (directCallRejectBtn) directCallRejectBtn.classList.remove('hidden');
+        if (directCallCancelBtn) directCallCancelBtn.classList.add('hidden');
+        startDirectCallRingtone();
+    }
+    directCallModal.classList.remove('hidden');
+}
+
+function closeDirectCallModal() {
+    stopDirectCallRingtone();
+    activeDirectCall = null;
+    if (directCallModal) directCallModal.classList.add('hidden');
+}
+
+function startDirectVoiceCall(targetUser) {
+    if (!userName) return;
+    if (currentChannel) {
+        showChatToast('你当前已在频道中，请先离开频道再直接语音呼叫', 'error');
+        return;
+    }
+    if (!targetUser || targetUser === userName) return;
+    socket.emit('direct-call-request', { targetUser });
+}
+
+if (directCallCancelBtn) {
+    directCallCancelBtn.addEventListener('click', () => {
+        if (activeDirectCall && activeDirectCall.role === 'caller') {
+            socket.emit('direct-call-cancel', { callId: activeDirectCall.callId });
+        }
+        closeDirectCallModal();
+    });
+}
+if (directCallRejectBtn) {
+    directCallRejectBtn.addEventListener('click', () => {
+        if (activeDirectCall && activeDirectCall.role === 'callee') {
+            socket.emit('direct-call-reject', { callId: activeDirectCall.callId });
+        }
+        closeDirectCallModal();
+    });
+}
+if (directCallAcceptBtn) {
+    directCallAcceptBtn.addEventListener('click', () => {
+        if (!activeDirectCall || activeDirectCall.role !== 'callee') return;
+        const callId = activeDirectCall.callId;
+        stopDirectCallRingtone();
+        socket.emit('direct-call-accept', { callId });
+    });
+}
+
+socket.on('direct-call-outgoing', (data) => {
+    if (!data || !data.callId) return;
+    openDirectCallModal('caller', data.targetUser, data.callId);
+});
+
+socket.on('direct-call-incoming', (data) => {
+    if (!data || !data.callId) return;
+    openDirectCallModal('callee', data.fromUser, data.callId);
+    notifyMentioned(data.fromUser, '邀请你语音通话');
+});
+
+socket.on('direct-call-ended', (data) => {
+    closeDirectCallModal();
+    if (data && data.message) {
+        showChatToast(data.message, data.reason === 'rejected' || data.reason === 'timeout' ? 'error' : 'info', 2800);
+    }
+});
+
+socket.on('direct-call-error', (msg) => {
+    closeDirectCallModal();
+    if (msg) showChatToast(msg, 'error', 2800);
+});
+
+socket.on('direct-call-accepted', async (data) => {
+    closeDirectCallModal();
+    if (!data || !data.channel) return;
+    const ch = data.channel;
+    if (!channelList.some(c => c.id === ch.id)) {
+        channelList.push(ch);
+        updateChannelList();
+    }
+    showChatToast(`已接通语音，自动进入「${ch.name}」`, 'ok', 2800);
+    await joinChannel(ch, { autoEnableMic: data.autoOpenMic !== false });
+});
 
 function showScreenShare(userId) {
     hideSelfScreenPreviewPrompt();
@@ -3775,10 +4010,11 @@ function updateScreenShareBar() {
     }
 })();
 
-async function joinChannel(channel) {
+async function joinChannel(channel, opts = {}) {
     // BUGFIX: R7 防止重复加入（快速双击）
     if (joiningChannel) return;
     joiningChannel = true;
+    closeDirectCallModal();
 
     // BUGFIX: C2/M6 手动加入频道时清除 pendingJoinChannel
     pendingJoinChannel = null;
@@ -3789,12 +4025,13 @@ async function joinChannel(channel) {
     document.body.style.cursor = 'wait';
 
     try {
-        // 加入频道时默认关闭麦克风，如果上次是开的则自动尝试开启
+        // 加入频道时默认关闭麦克风，如果上次是开的或直接语音拉起则自动尝试开启
         localStream = new MediaStream();
         const savedMicState = (() => {
             try { return JSON.parse(localStorage.getItem('mr_state') || '{}').audioEnabled === true; } catch(e) { return false; }
         })();
-        audioEnabled = savedMicState;
+        const shouldAutoMic = Boolean(savedMicState || opts.autoEnableMic);
+        audioEnabled = shouldAutoMic;
         audioTrack = null;
 
         // BUGFIX: L5/C5 密码保护频道用模态框替代 prompt()（iOS Safari 兼容）
@@ -3810,8 +4047,6 @@ async function joinChannel(channel) {
 
         currentChannel = channel;
         // BUGFIX: M14 缓存频道密码，供断线重连（R2）重新加入时使用
-        // 原逻辑重连 join-channel 不带 password，密码频道会被服务端拒绝，
-        // 导致 user-connected 不广播、双方静默无声，必须换用户名重新输密码才能恢复。
         currentChannel._password = password || '';
 
         socket.emit('join-channel', { channelId: channel.id, password: password });
@@ -3820,8 +4055,8 @@ async function joinChannel(channel) {
         // M43: 加入频道后显示输入框工具栏（v2.38）
         chatToolbar.classList.remove('hidden');
         
-        // 如果上次麦克风是开启的，自动尝试开麦（会触发权限请求）
-        if (savedMicState) {
+        // 自动尝试开麦（直接语音拉起或上次开麦态）
+        if (shouldAutoMic) {
             await toggleAudio();
         }
     } catch (err) {
@@ -5459,6 +5694,7 @@ socket.on('channel-list', (list) => {
     channelList.length = 0;
     channelList.push(...list);
     updateChannelList();
+    updateOnlineUserList();
 });
 
 // 全局在线用户列表事件
@@ -5505,6 +5741,7 @@ socket.on('channel-updated', (channel) => {
             currentChannelName.textContent = channel.name;
         }
         updateChannelList();
+        updateOnlineUserList();
         // M40: 删除计时器取消时清理倒计时
         if (wasPending && !channel.pendingDelete) {
             const t = deleteCountdownTimers.get(channel.id);
@@ -5521,6 +5758,7 @@ socket.on('channel-deleted', (channelId) => {
             leaveChannel();
         }
         updateChannelList();
+        updateOnlineUserList();
     }
     // M40: 频道删除后清理倒计时定时器
     const t = deleteCountdownTimers.get(channelId);
