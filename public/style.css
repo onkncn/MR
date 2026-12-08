@@ -111,6 +111,7 @@ body {
 .room {
     display: flex;
     height: 100vh;
+    height: 100dvh;
     position: relative;
     overflow: hidden;
 }
@@ -636,11 +637,15 @@ body {
     min-height: 44px;
     width: var(--ctrl-btn-size);
     height: var(--ctrl-btn-size);
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
 }
 
-.control-btn:hover {
-    background: rgba(255, 255, 255, 0.12);
-    color: #ffffff;
+@media (hover: hover) and (pointer: fine) {
+    .control-btn:hover {
+        background: rgba(255, 255, 255, 0.12);
+        color: #ffffff;
+    }
 }
 
 .control-btn:active {
@@ -661,10 +666,12 @@ body {
     color: #e8eaed !important;
 }
 
-#toggleAudioBtn.mic-active:hover,
-#toggleVideoBtn.speaker-active:hover {
-    background: rgba(255, 255, 255, 0.14) !important;
-    color: #ffffff !important;
+@media (hover: hover) and (pointer: fine) {
+    #toggleAudioBtn.mic-active:hover,
+    #toggleVideoBtn.speaker-active:hover {
+        background: rgba(255, 255, 255, 0.14) !important;
+        color: #ffffff !important;
+    }
 }
 
 #toggleAudioBtn:not(.mic-active),
@@ -673,9 +680,11 @@ body {
     color: #f87171 !important;
 }
 
-#toggleAudioBtn:not(.mic-active):hover,
-#toggleVideoBtn:not(.speaker-active):hover {
-    background: rgba(248, 113, 113, 0.22) !important;
+@media (hover: hover) and (pointer: fine) {
+    #toggleAudioBtn:not(.mic-active):hover,
+    #toggleVideoBtn:not(.speaker-active):hover {
+        background: rgba(248, 113, 113, 0.22) !important;
+    }
 }
 
 .control-btn svg {
@@ -711,7 +720,7 @@ body {
     padding: var(--ctrl-pad-y) var(--ctrl-pad-x);
     border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 999px;
-    background: rgba(26, 29, 35, 0.84);
+    background: rgba(38, 39, 42, 0.86);
     backdrop-filter: blur(14px);
     -webkit-backdrop-filter: blur(14px);
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
@@ -749,7 +758,7 @@ body {
     margin-bottom: 14px;
     padding: 12px 10px 10px;
     min-width: 68px;
-    background: rgba(26, 29, 35, 0.92);
+    background: rgba(42, 43, 46, 0.92);
     backdrop-filter: blur(18px);
     -webkit-backdrop-filter: blur(18px);
     border: 1px solid rgba(255, 255, 255, 0.1);
@@ -884,7 +893,7 @@ body {
     left: 0;
     right: 0;
     bottom: 0;
-    background: linear-gradient(to top, #3b82f6, #60a5fa);
+    background: linear-gradient(to top, rgba(196, 200, 206, 0.88), rgba(242, 244, 247, 0.96));
     border-radius: 0 0 13px 13px;
     pointer-events: none;
     z-index: 1;
@@ -896,7 +905,7 @@ body {
 }
 
 .volume-control.is-boost .volume-slider-fill {
-    background: linear-gradient(to top, #3b82f6 0%, #60a5fa 34%, #f5a524 100%);
+    background: linear-gradient(to top, rgba(196, 200, 206, 0.90) 0%, rgba(238, 240, 244, 0.95) 34%, #f5a524 100%);
 }
 
 .volume-control.is-muted .volume-slider-fill {
@@ -1350,13 +1359,13 @@ body {
     bottom: calc(var(--ctrl-bar-height) + var(--ctrl-pad-y) * 2 + 18px);
     right: 12px;
     min-width: 188px;
-    background: #22262e;
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
-    border: 1px solid rgba(255,255,255,0.08);
+    background: rgba(42, 43, 46, 0.92);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(255,255,255,0.10);
     border-radius: 16px;
     padding: 8px;
-    z-index: 320;
+    z-index: 450;
     box-shadow: 0 10px 30px rgba(0,0,0,0.45);
     flex-direction: column;
     gap: 4px;
@@ -1374,7 +1383,7 @@ body {
     padding: 0 12px;
     border: none;
     border-radius: 8px;
-    background: #2b303a;
+    background: rgba(255,255,255,0.06);
     color: #e8eaed;
     font-size: 14px;
     cursor: pointer;
@@ -1411,7 +1420,7 @@ body {
 .more-menu-backdrop {
     position: fixed;
     inset: 0;
-    z-index: 315;
+    z-index: 440;
     background: transparent;
     border: none;
     padding: 0;
@@ -2104,8 +2113,9 @@ body {
 }
 
 @supports (-webkit-touch-callout: none) {
+    /* 严禁对 .main-content 施加 -webkit-overflow-scrolling: touch：
+       会触发 iOS WebKit 独立合成滚动层，破坏子元素 position:fixed（.main-controls）的触摸命中测试 */
     .sidebar-left,
-    .main-content,
     .participants-list,
     .channel-list-container,
     .chat-messages {
@@ -2898,8 +2908,8 @@ body {
 }
 
 .tts-btn.active {
-    background: rgba(59, 130, 246, 0.16) !important;
-    color: #60a5fa !important;
+    background: rgba(255, 255, 255, 0.14) !important;
+    color: #f0f1f3 !important;
 }
 
 .denoise-btn.active svg .off-slash,
@@ -2954,20 +2964,20 @@ body {
 
 .custom-audio-player {
     position: fixed;
-    bottom: 88px;
+    bottom: max(84px, calc(env(safe-area-inset-bottom, 0px) + 76px));
     left: 50%;
-    transform: translateX(-50%);
-    z-index: 500;
-    background: #2A364F;
-    border: 1px solid #3a4560;
-    border-radius: 12px;
+    transform: translate3d(-50%, 0, 0);
+    z-index: 430;
+    background: rgba(42, 43, 46, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 16px;
     padding: 8px 14px;
     display: flex;
     flex-direction: column;
     gap: 8px;
-    min-width: 340px;
-    max-width: 420px;
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+    min-width: 300px;
+    max-width: min(420px, calc(100vw - 24px));
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
 }
 
 .custom-audio-player.hidden {
@@ -3013,9 +3023,9 @@ body {
     width: 32px;
     height: 32px;
     border: none;
-    border-radius: 6px;
-    background: #3a4560;
-    color: #dcddde;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.08);
+    color: #e8eaed;
     cursor: pointer;
     display: flex;
     align-items: center;
@@ -3027,7 +3037,7 @@ body {
 .custom-audio-play-btn:hover,
 .custom-audio-stop-btn:hover,
 .custom-audio-close-btn:hover {
-    background: #4a5575;
+    background: rgba(255, 255, 255, 0.16);
 }
 
 .custom-audio-play-btn svg,
@@ -3070,7 +3080,7 @@ body {
     height: 4px;
     -webkit-appearance: none;
     appearance: none;
-    background: #3a4560;
+    background: rgba(255, 255, 255, 0.16);
     border-radius: 2px;
     outline: none;
     cursor: pointer;
@@ -3081,18 +3091,18 @@ body {
     width: 14px;
     height: 14px;
     border-radius: 50%;
-    background: #dcddde;
+    background: #f0f1f3;
     cursor: pointer;
-    border: 2px solid #2A364F;
+    border: 2px solid #2e3034;
 }
 
 .custom-audio-volume::-moz-range-thumb {
     width: 14px;
     height: 14px;
     border-radius: 50%;
-    background: #dcddde;
+    background: #f0f1f3;
     cursor: pointer;
-    border: 2px solid #2A364F;
+    border: 2px solid #2e3034;
 }
 
 /* 移动端播放器调整 */
@@ -3154,6 +3164,7 @@ body {
     .room {
         flex-direction: column;
         height: 100vh;
+        height: 100dvh;
         overflow: hidden;
     }
     
@@ -3344,7 +3355,7 @@ body {
         margin: 0;
         padding: 8px;
         gap: 8px;
-        background: rgba(26, 29, 35, 0.84);
+        background: rgba(38, 39, 42, 0.86);
         backdrop-filter: blur(14px);
         -webkit-backdrop-filter: blur(14px);
         border: 1px solid rgba(255, 255, 255, 0.08);
@@ -3355,9 +3366,9 @@ body {
         display: flex;
         justify-content: center;
         align-items: center;
-        /* v2.12 核心 5 按钮居中排列，无需横滑 */
+        /* v2.12 核心 5 按钮居中排列，无需横滑（严禁对固定胶囊加 -webkit-overflow-scrolling:touch） */
         overflow: visible;
-        -webkit-overflow-scrolling: touch;
+        touch-action: manipulation;
         scrollbar-width: none;
     }
 
@@ -3493,7 +3504,7 @@ body {
         min-height: 100vh;
         border-radius: 0;
         border: none;
-        background: #36393f;
+        background: #1c1d20;
         z-index: 400;
     }
     .chat-panel.mobile-fullscreen .chat-messages {
@@ -3502,8 +3513,8 @@ body {
     }
     .chat-panel.mobile-fullscreen .chat-header {
         padding: calc(12px + env(safe-area-inset-top, 0px)) 12px 12px;
-        border-bottom: 1px solid #2f3136;
-        background: #2f3136;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        background: rgba(34, 35, 38, 0.90);
     }
     .chat-panel.mobile-fullscreen .chat-title {
         font-size: 17px;
@@ -3618,13 +3629,13 @@ body {
         font-size: 15px;
     }
     .chat-panel.mobile-fullscreen .chat-message.self .chat-message-content {
-        background: #4f6ef7;
-        border-color: #4f6ef7;
+        background: linear-gradient(135deg, rgba(84, 86, 92, 0.95), rgba(68, 70, 76, 0.95));
+        border-color: rgba(255, 255, 255, 0.16);
         border-top-right-radius: 4px;
     }
     .chat-panel.mobile-fullscreen .chat-message.other .chat-message-content {
-        background: #2f3136;
-        border-color: #2f3136;
+        background: rgba(255, 255, 255, 0.07);
+        border-color: rgba(255, 255, 255, 0.08);
         border-top-left-radius: 4px;
     }
     .chat-panel.mobile-fullscreen .chat-message-user {
@@ -3880,22 +3891,27 @@ body {
         --ctrl-pad-y: clamp(6px, 2vh, 9px);
     }
     
-    /* 主容器 */
+    /* 主容器（使用 100dvh 防止 Safari 27.1 SVH/LVH 差值把底部胶囊推入系统手势条） */
     .room {
         display: block;
         height: 100vh;
+        height: 100dvh;
         overflow: hidden;
         position: relative;
     }
     
-    /* 主内容：全屏 */
+    /* 主内容：全屏（不建 z-index 叠层、不设 overflow:hidden、不建 fixed 合成层，
+       让内部的 position:fixed .main-controls 直接参与根叠层并 100% 命中 iOS 触摸） */
     .main-content {
-        position: fixed;
-        inset: 0;
+        position: relative;
+        inset: auto;
+        width: 100%;
+        height: 100%;
         display: flex;
         flex-direction: column;
-        overflow: hidden;
-        z-index: 1;
+        overflow: visible;
+        z-index: auto;
+        -webkit-overflow-scrolling: auto;
     }
     
     .current-channel {
@@ -3903,17 +3919,18 @@ body {
         display: flex;
         flex-direction: column;
         padding: 0;
-        padding-top: 48px; /* 顶部悬浮条高度 */
+        padding-top: calc(max(10px, env(safe-area-inset-top, 0px)) + 52px);
         overflow: hidden;
         min-width: 0;
     }
     
-    /* 顶部悬浮条：频道名 */
+    /* 顶部悬浮毛玻璃药丸：紧挨左上汉堡按钮右侧，随时可见当前频道名并可一键邀请/重命名 */
     .channel-header {
         position: fixed;
-        top: 0;
-        left: 0;
-        right: 0;
+        top: max(10px, env(safe-area-inset-top, 0px));
+        left: calc(max(10px, env(safe-area-inset-left, 0px)) + 52px);
+        right: auto;
+        max-width: min(340px, calc(100vw - max(10px, env(safe-area-inset-left, 0px)) - max(10px, env(safe-area-inset-right, 0px)) - 64px));
         height: 44px;
         z-index: 150;
         margin: 0;
@@ -3921,11 +3938,33 @@ body {
         display: flex;
         align-items: center;
         gap: 8px;
-        background: rgba(32,34,37,0.82);
-        backdrop-filter: blur(12px);
-        -webkit-backdrop-filter: blur(12px);
-        border-bottom: 1px solid rgba(255,255,255,0.06);
-        transition: transform 0.3s ease, opacity 0.3s ease;
+        border-radius: 999px;
+        background: rgba(38, 39, 42, 0.80);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+        border: 1px solid rgba(255,255,255,0.10);
+        box-shadow: 0 6px 20px rgba(0,0,0,0.34);
+        transition: transform 0.25s ease, opacity 0.25s ease;
+    }
+    
+    /* 未加入频道时隐藏顶栏药丸，让居中占位卡片视觉更干净 */
+    .room.no-channel .channel-header {
+        display: none;
+    }
+    
+    /* 侧边栏顶栏左留 52px 给固定汉堡按钮并排显示，既不遮挡头像又节省矮横屏垂直空间 */
+    .sidebar-left .sidebar-top {
+        padding-top: max(10px, env(safe-area-inset-top, 0px));
+        padding-left: calc(max(10px, env(safe-area-inset-left, 0px)) + 52px);
+        min-height: 64px;
+    }
+    
+    /* 横屏聊天右抽屉展开时明确显示收起返回钮（修复 Duo 内屏横 951>768 缺失关闭按钮的问题） */
+    .chat-panel.mobile-expanded #chatCollapseBtn {
+        display: flex !important;
+    }
+    .chat-panel:not(.mobile-expanded) #chatCollapseBtn {
+        display: none !important;
     }
     
     .channel-header.header-hidden {
@@ -3960,7 +3999,7 @@ body {
         opacity: 1;
         pointer-events: none;
         visibility: hidden;
-        z-index: 250;
+        z-index: 410;
         background: #202225;
         box-shadow: 4px 0 20px rgba(0,0,0,0.5);
         transition: transform 0.3s ease, visibility 0.3s ease;
@@ -3992,7 +4031,7 @@ body {
         min-height: 0 !important;
         max-height: none !important;
         transform: translateX(100%);
-        z-index: 310 !important;
+        z-index: 410 !important;
         border-left: 1px solid rgba(255, 255, 255, 0.1);
         border-radius: 0;
         box-shadow: -4px 0 20px rgba(0,0,0,0.5);
@@ -4009,7 +4048,7 @@ body {
         transform: translateX(0);
         pointer-events: auto !important;
         visibility: visible !important;
-        z-index: 320 !important;
+        z-index: 420 !important;
     }
     
     /* 横屏关闭态子元素严禁透出点击（修复 594×368 下 #chatInput 吞掉按钮点击的 Bug） */
@@ -4063,18 +4102,18 @@ body {
         transform: translateX(100%);
     }
     
-    /* 控制栏：底部悬浮胶囊（对齐 meeting-room2） */
+    /* 控制栏：底部悬浮胶囊（对齐 meeting-room2；高于系统底部手势条 + 独立 3D 合成层确保 iOS WebKit 100% 命中） */
     .main-controls {
         position: fixed;
-        bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+        bottom: max(18px, calc(env(safe-area-inset-bottom, 0px) + 12px));
         left: calc(env(safe-area-inset-left, 0px) + (100% - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)) / 2);
         right: auto;
-        transform: translateX(-50%);
+        transform: translate3d(-50%, 0, 0);
         margin: 0;
-        z-index: 300;
+        z-index: 400;
         padding: 6px 8px;
         gap: 8px;
-        background: rgba(26, 29, 35, 0.84);
+        background: rgba(38, 39, 42, 0.86);
         backdrop-filter: blur(14px);
         -webkit-backdrop-filter: blur(14px);
         border: 1px solid rgba(255, 255, 255, 0.08);
@@ -4085,6 +4124,10 @@ body {
         align-items: center;
         max-width: calc(100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px) - 16px);
         overflow: visible;
+        pointer-events: auto;
+        touch-action: manipulation;
+        -webkit-user-select: none;
+        user-select: none;
         scrollbar-width: none;
     }
     
@@ -4092,19 +4135,11 @@ body {
         display: none;
     }
     
-    /* BUGFIX: M17/M23/M24/M27 控制栏隐藏机制（v2.20）
-       — 保留隐藏（沉浸式观看/共享）：无操作 3s 淡出 opacity:0。
-       — v2.20 (M27) 关键修复: 移除 pointer-events:none —— 视觉完全隐藏
-         但按钮仍可点（touch 直接命中按钮 → iOS 原生 click → 功能触发）。
-         此前依赖 M25/M26 坐标命中检测，但 iPhone 真机坐标可能有偏差
-         （安全区/视觉视口），导致点更多按钮"无变化"。
-         现在点击完全走原生事件链，不依赖坐标检测。
-       — 点控制栏空白区/按钮位置 → 唤出+操作一次完成；点主内容区唤出不变。 */
     /* 横屏下底部控制胶囊常态保持常显可点，仅共享沉浸态由 mobileShareHud 统一淡入/淡出 */
     .main-controls.auto-hidden {
         opacity: 1;
         pointer-events: auto;
-        transform: translateX(-50%);
+        transform: translate3d(-50%, 0, 0);
     }
     
     /* BUGFIX: M21 菜单/抽屉打开时强制显示控制栏（v2.10） */
@@ -4112,7 +4147,7 @@ body {
     .main-controls.drawer-open {
         opacity: 1 !important;
         pointer-events: auto !important;
-        transform: translateX(-50%) !important;
+        transform: translate3d(-50%, 0, 0) !important;
     }
     
     .denoise-btn {
@@ -4130,10 +4165,13 @@ body {
         border-radius: 50%;
         background: rgba(255,255,255,0.06);
         flex-shrink: 0;
+        touch-action: manipulation;
     }
     
-    .control-btn:hover {
-        background: rgba(255,255,255,0.14);
+    @media (hover: hover) and (pointer: fine) {
+        .control-btn:hover {
+            background: rgba(255,255,255,0.14);
+        }
     }
     
     /* 参与者横滑条：悬浮在视频底部 */
@@ -4216,19 +4254,22 @@ body {
         display: none;
     }
     
-    /* 汉堡按钮：始终位于侧边栏上方，横屏开合一键可达 */
+    /* 汉堡按钮：毛玻璃圆钮，始终位于侧边栏上方，横屏开合一键可达 */
     .sidebar-toggle {
         display: flex;
         position: fixed;
-        top: 0;
-        left: 0;
+        top: max(10px, env(safe-area-inset-top, 0px));
+        left: max(10px, env(safe-area-inset-left, 0px));
         width: 44px;
         height: 44px;
-        z-index: 330;
-        background: transparent;
-        border: none;
-        border-radius: 0;
-        color: #dcddde;
+        z-index: 430;
+        background: rgba(38, 39, 42, 0.80);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+        border: 1px solid rgba(255, 255, 255, 0.10);
+        border-radius: 999px;
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.34);
+        color: #f0f1f3;
         align-items: center;
         justify-content: center;
     }
@@ -4243,9 +4284,9 @@ body {
         display: none;
     }
     
-    /* 横屏：侧边栏和聊天栏都隐藏时，隐藏占位按钮区 */
+    /* 保留未入频道时的「选择频道 / 创建频道」操作按钮（不再被 panels-hidden 隐藏） */
     .room.panels-hidden .placeholder-actions {
-        display: none;
+        display: flex;
     }
     
     /* 在线用户列表：抽屉内紧凑（M32: 25%→40%，2 个用户完整显示不截断 IP） */
@@ -4262,38 +4303,26 @@ body {
 /* iPhone 横屏特定适配 */
 @supports (-webkit-touch-callout: none) {
     @media only screen and (max-width: 1024px) and (orientation: landscape) {
-        /* iPhone 底部安全区域（横屏时手势条在底部，抬高 bottom 保持胶囊对称圆润） */
+        /* iPhone 底部安全区域：严格高于 iOS 27 底部系统手势条，避免触摸被系统吞噬 */
         .main-controls {
-            bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+            bottom: max(20px, calc(env(safe-area-inset-bottom, 0px) + 12px));
             padding-bottom: 6px;
+            transform: translate3d(-50%, 0, 0);
         }
         
         .chat-panel {
             padding-bottom: env(safe-area-inset-bottom);
         }
         
-        /* 横屏时刘海在侧面，顶部不需要额外 padding */
-        .current-channel {
-            padding-top: 8px;
-        }
-        
-        /* iOS 横屏时隐藏频道名 */
-        .channel-header {
-            display: none !important;
-        }
-        
-        /* iOS 横屏时隐藏拖拽手柄 */
+        /* iOS 横屏：保留频道名悬浮药丸（便于查看频道、复制邀请链接与重命名），仅隐藏已下线的拖拽手柄 */
         .header-drag-handle {
             display: none !important;
         }
         
-        /* M33: 侧边栏开关避开 iPhone 圆角（v2.27 修正）
-           只作用于横屏（竖屏恢复 top:10 left:10，用户反馈竖屏原本正常）。
-           横屏兜底 20px→12px：圆角侧（env=0）12px 兼顾避圆角+不靠右；
-           刘海侧（env=44px）自动避让。 */
+        /* M33: 侧边栏开关避开 iPhone 圆角/灵动岛侧边安全区 */
         .sidebar-toggle {
-            top: max(12px, env(safe-area-inset-top));
-            left: max(12px, env(safe-area-inset-left));
+            top: max(10px, env(safe-area-inset-top, 0px));
+            left: max(10px, env(safe-area-inset-left, 0px));
         }
         
         /* ===== M36: iPhone 灵动岛横屏适配（v2.32 按用户反馈精修）
@@ -4570,6 +4599,10 @@ body {
     background: rgba(255, 255, 255, 0.2);
 }
 
+.screen-remote-control-btn:hover {
+    background: rgba(255, 255, 255, 0.18);
+}
+
 .rc-consent-yes {
     background: #3ba55c;
     color: #ffffff;
@@ -4596,33 +4629,33 @@ body {
 }
 
 /* ==========================================================================
-   统一视觉体系 · Dark Frosted Glass（对齐底部毛玻璃胶囊与 meeting-room2）
+   统一视觉体系 · Neutral Graphite Frosted Glass（中性高级灰毛玻璃配色）
    只统一色彩、毛玻璃材质、细边、圆角与层次，不改既有布局几何与安全区逻辑
    ========================================================================== */
 :root {
-    --g-canvas: #0f1217;
-    --g-pane: rgba(22, 26, 33, 0.78);
-    --g-card: rgba(26, 30, 38, 0.86);
-    --g-elev: rgba(34, 39, 49, 0.88);
+    --g-canvas: #1c1d20;
+    --g-pane: rgba(34, 35, 38, 0.80);
+    --g-card: rgba(42, 43, 46, 0.88);
+    --g-elev: rgba(52, 53, 57, 0.90);
     --g-pill: rgba(255, 255, 255, 0.06);
     --g-pill-hover: rgba(255, 255, 255, 0.12);
-    --g-pill-active: rgba(255, 255, 255, 0.16);
+    --g-pill-active: rgba(255, 255, 255, 0.17);
     --g-line: rgba(255, 255, 255, 0.08);
     --g-line-strong: rgba(255, 255, 255, 0.14);
-    --g-txt-0: #eef0f4;
-    --g-txt-1: #a8afb8;
-    --g-txt-2: #6b727c;
-    --g-brand: #3b82f6;
-    --g-brand-2: #2563eb;
+    --g-txt-0: #f0f1f3;
+    --g-txt-1: #a9acb2;
+    --g-txt-2: #72757c;
+    --g-brand: #5b5e66;
+    --g-brand-2: #474a51;
     --g-ok: #4ade80;
     --g-warn: #f5a524;
     --g-danger: #f87171;
-    --g-shadow: 0 12px 36px rgba(0, 0, 0, 0.48);
-    --g-blur-pane: blur(20px) saturate(140%);
-    --g-blur-card: blur(22px) saturate(150%);
+    --g-shadow: 0 12px 36px rgba(0, 0, 0, 0.46);
+    --g-blur-pane: blur(20px) saturate(110%);
+    --g-blur-card: blur(22px) saturate(115%);
 }
 
-/* ── 全局深空冷黑画布 + 柔和环境光（让所有毛玻璃层产生真实通透层次） ── */
+/* ── 全局纯色中性石墨灰画布（无光斑渐变） ── */
 body {
     background: var(--g-canvas);
     color: var(--g-txt-0);
@@ -4631,10 +4664,7 @@ body {
 
 .room,
 .main-content {
-    background:
-        radial-gradient(62% 52% at 12% 8%, rgba(59, 130, 246, 0.11), transparent 64%),
-        radial-gradient(54% 48% at 88% 92%, rgba(74, 222, 128, 0.06), transparent 64%),
-        var(--g-canvas);
+    background: var(--g-canvas);
 }
 
 .current-channel {
@@ -4643,10 +4673,7 @@ body {
 
 /* ── 登录大厅 ── */
 .lobby {
-    background:
-        radial-gradient(65% 55% at 18% 18%, rgba(59, 130, 246, 0.18), transparent 62%),
-        radial-gradient(55% 50% at 85% 82%, rgba(74, 222, 128, 0.10), transparent 62%),
-        var(--g-canvas);
+    background: var(--g-canvas);
 }
 
 .lobby-container {
@@ -4672,22 +4699,23 @@ body {
 .input-group input:focus,
 .modal-input:focus {
     background: rgba(255, 255, 255, 0.08);
-    border-color: rgba(59, 130, 246, 0.7);
-    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18);
+    border-color: rgba(255, 255, 255, 0.36);
+    box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.10);
 }
 
-/* ── 统一主按钮 / 次按钮 ── */
+/* ── 统一主按钮 / 次按钮（中性高级灰金属毛玻璃） ── */
 .primary-btn,
 .btn-primary,
 .placeholder-btn,
 .chat-send-btn,
 .tts-play-prompt,
+.self-screen-preview-action,
 .schedule-custom button {
     background: linear-gradient(135deg, var(--g-brand), var(--g-brand-2));
-    border: 1px solid rgba(255, 255, 255, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.18);
     border-radius: 12px;
     color: #ffffff;
-    box-shadow: 0 6px 18px rgba(59, 130, 246, 0.28);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.30);
     transition: transform 150ms cubic-bezier(0.2, 0.8, 0.2, 1), filter 150ms ease, box-shadow 150ms ease;
 }
 
@@ -4695,8 +4723,8 @@ body {
 .btn-primary:hover,
 .placeholder-btn:hover,
 .chat-send-btn:hover {
-    filter: brightness(1.08);
-    box-shadow: 0 8px 22px rgba(59, 130, 246, 0.38);
+    filter: brightness(1.12);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.38);
 }
 
 .primary-btn:active,
@@ -4738,8 +4766,8 @@ body {
     border-bottom: 1px solid var(--g-line);
 }
 
-.resize-handle-v:hover { background: rgba(59, 130, 246, 0.65); }
-.resize-handle-v:active { background: var(--g-brand); }
+.resize-handle-v:hover { background: rgba(255, 255, 255, 0.28); }
+.resize-handle-v:active { background: rgba(255, 255, 255, 0.42); }
 
 .channel-item {
     border-radius: 12px;
@@ -4754,10 +4782,10 @@ body {
 }
 
 .channel-item.active {
-    background: rgba(59, 130, 246, 0.16);
-    border-color: rgba(59, 130, 246, 0.30);
+    background: rgba(255, 255, 255, 0.11);
+    border-color: rgba(255, 255, 255, 0.18);
     color: #ffffff;
-    box-shadow: inset 3px 0 0 var(--g-brand);
+    box-shadow: inset 3px 0 0 #d4d6dc;
 }
 
 .channel-context-menu {
@@ -4846,11 +4874,21 @@ body {
 }
 .channel-participant-item:hover { background: var(--g-pill); }
 
+.avatar-icon,
+.mobile-avatar,
+.mobile-member-avatar,
+.at-avatar,
+.screen-share-bar-avatar,
 .participant-avatar,
 .channel-participant-avatar,
 .online-user-avatar {
+    background: linear-gradient(135deg, #4b4d54, #37393f);
     border: 1px solid var(--g-line-strong);
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+}
+
+.chat-preview-item {
+    border-color: var(--g-line-strong);
 }
 
 .participant-avatar.speaking,
@@ -4927,9 +4965,9 @@ body {
 }
 
 .chat-message.self .chat-message-content {
-    background: linear-gradient(135deg, rgba(59, 130, 246, 0.92), rgba(37, 99, 235, 0.92));
-    border-color: rgba(255, 255, 255, 0.14);
-    color: #ffffff;
+    background: linear-gradient(135deg, rgba(84, 86, 92, 0.94), rgba(68, 70, 76, 0.94));
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #f4f5f7;
     border-bottom-right-radius: 4px;
 }
 
@@ -4943,7 +4981,7 @@ body {
 
 /* 聊天输入区与工具栏 */
 .chat-input-area {
-    background: rgba(18, 21, 28, 0.72);
+    background: rgba(30, 31, 34, 0.78);
     backdrop-filter: blur(14px);
     -webkit-backdrop-filter: blur(14px);
     border-top: 1px solid var(--g-line);
@@ -4959,8 +4997,8 @@ body {
 
 .chat-input:focus {
     background: rgba(255, 255, 255, 0.09);
-    border-color: rgba(59, 130, 246, 0.65);
-    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.16);
+    border-color: rgba(255, 255, 255, 0.36);
+    box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.10);
 }
 
 .chat-toolbar-btn,
@@ -5056,6 +5094,10 @@ body {
     border: 1px solid var(--g-line-strong);
 }
 
+.screen-remote-control-btn:hover {
+    background: rgba(255, 255, 255, 0.18);
+}
+
 .rc-consent-yes {
     background: rgba(74, 222, 128, 0.18);
     border: 1px solid rgba(74, 222, 128, 0.4);
@@ -5065,13 +5107,13 @@ body {
     background: rgba(74, 222, 128, 0.28);
 }
 
-/* 移动端抽屉与 bottom-sheet 同样保持通透毛玻璃 */
+/* 移动端抽屉与 bottom-sheet 同样保持通透中性灰毛玻璃 */
 @media (max-width: 768px) {
     .current-channel {
         background: transparent;
     }
     .chat-panel {
-        background: rgba(22, 26, 33, 0.84);
+        background: rgba(34, 35, 38, 0.86);
         backdrop-filter: var(--g-blur-card);
         -webkit-backdrop-filter: var(--g-blur-card);
         border-top: 1px solid var(--g-line-strong);
@@ -5081,54 +5123,368 @@ body {
 
 @media (max-width: 1024px) and (orientation: landscape) {
     .sidebar-left {
-        background: rgba(22, 26, 33, 0.84);
+        background: rgba(34, 35, 38, 0.86);
         backdrop-filter: var(--g-blur-card);
         -webkit-backdrop-filter: var(--g-blur-card);
         border-right: 1px solid var(--g-line-strong);
     }
     .chat-panel {
-        background: rgba(22, 26, 33, 0.84);
+        background: rgba(34, 35, 38, 0.86);
         backdrop-filter: var(--g-blur-card);
         -webkit-backdrop-filter: var(--g-blur-card);
         border-left: 1px solid var(--g-line-strong);
     }
 }
 
-/* ===== 仅 iPhone Duo：顶栏条(.mobile-header) 与 标题行(.channel-header) 合并 =====
-   2.67 实测(Duo 669x869)：顶栏条 0..60(#202225,z250) + 标题行 60..104 + 汉堡 10..54。
-   合并后自适应两种视口状态：
-   - top:0（视口没铺进状态栏，现状）-> height:max(0,44)=44：页面内一排、贴顶、60px 黑条消失
-   - top:82（black-translucent 生效，需删图标重加）-> height:82：标题行吃满状态栏高度，
-     状态栏文字(右上)与汉堡/标题(左)真正并成一排
-   汉堡与标题行同在 y=0..height 一排；padding-left:60 让开汉堡(10..54)。
-   普通 iPhone(<=440px) 不命中 —— 它们状态栏时间在左上，合并会撞。 */
+/* ===== iPhone Duo 全形态适配（外屏竖/横 · 内屏竖/横 · 内屏分窗 · 折叠双屏 Viewport Segments） =====
+   参照 webkit.org/blog/18486（Safari 27.1+ iPhone Duo 规范）：
+   - 外屏竖：382×580 (Safari) / 466×678 (standalone)，sar=84, sab=34
+   - 外屏横：594×368 (Safari) / 678×466 (standalone)，sab=21（超矮横屏）
+   - 内屏竖：669×867 SVH / 669×902 LVH / 669×951 standalone，sat=82, sab=34
+   - 内屏横：951×585 SVH / 951×620 LVH / 951×669 standalone，sab=21（类平板宽横屏）
+   - 内屏分窗：385×571
+   - 折叠双屏：horizontal-viewport-segments: 2（书本态竖铰链）/ vertical-viewport-segments: 2（悬停态横铰链） */
+
+/* ① Duo 竖屏通用（外屏竖 / 内屏分窗 / 内屏竖）：宽高比 >= 0.6 精准排除细长普通 iPhone（0.46~0.56） */
 @media (max-width: 700px) and (min-aspect-ratio: 6/10) and (orientation: portrait) {
-  /* 判据用宽高比而非宽度：Duo外屏 466x678=0.687 / 内屏 669x951=0.704 (接近正方)，
-     iPhone 全系 375x667..440x956 = 0.46..0.56 (细长) 一律被 6/10=0.6 排除；
-     iPad 竖屏 0.447 同样排除，iPad mini 宽744 被 max-width:700 排除。
-     这样不再依赖外屏具体宽度(441/466/... 都能命中)。 */
+  /* 保留 12px 不透明纯色顶边抑制盒（抑制 iOS 26/27 滚动边缘毛玻璃）；z-index:1 置于标题下且不拦截点按 */
   .mobile-header {
-    /* 关闭侧栏后出现的“模糊”= iOS26+ 滚动边缘毛玻璃（竖屏 CSS 里根本没有 blur，实测 [] -> []）。
-       抑制条件：顶部有一只 >10px、>=90% 宽的不透明 fixed 盒子。
-       这里用 12px + 与新暗黑画布同色 #0f1217（不透明、无 blur）-> 视觉无缝、且盖住上边缘。
-       z-index:1 放到标题行之下；pointer-events:none 不拦截点按。 */
     height: 12px;
-    background: #0f1217;
+    background: #1c1d20;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
     border-bottom: none;
     z-index: 1;
     pointer-events: none;
   }
-  /* 与内容同一层：容器让出 12px 给顶条 -> 标题行 12..56 与固定条 0..12 上下叠放、几何不重叠，
-     于是标题行不再需要 position/z-index 叠层，直接留在内容流里。 */
-  .current-channel { padding-top: 12px; }
-  .channel-header {
-    height: max(env(safe-area-inset-top, 0px), 44px);
-    padding-left: 60px;
-    /* 不设 position/z-index：标题行与内容同层（基线 padding 0 0 12px 保留 -> 标题仍 y16..40） */
+  .current-channel {
+    padding-top: calc(env(safe-area-inset-top, 0px) + 12px);
+    padding-left: max(12px, env(safe-area-inset-left, 0px));
+    padding-right: max(12px, env(safe-area-inset-right, 0px));
+    padding-bottom: calc(var(--ctrl-bar-height) + 22px + env(safe-area-inset-bottom, 0px));
   }
-  .sidebar-toggle { top: 12px; }  /* 与标题行 12..56 垂直对齐 */
+  .channel-header {
+    height: 44px;
+    min-height: 44px;
+    padding-left: calc(max(10px, env(safe-area-inset-left, 0px)) + 48px);
+    padding-right: max(8px, env(safe-area-inset-right, 0px));
+    margin-bottom: 10px;
+  }
+  .sidebar-toggle {
+    top: calc(env(safe-area-inset-top, 0px) + 12px);
+    left: max(10px, env(safe-area-inset-left, 0px));
+  }
+  .main-controls {
+    left: calc(env(safe-area-inset-left, 0px) + (100% - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)) / 2);
+    bottom: max(14px, calc(env(safe-area-inset-bottom, 0px) + 10px));
+    max-width: calc(100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px) - 16px);
+    transform: translate3d(-50%, 0, 0);
+  }
+  .chat-panel {
+    left: env(safe-area-inset-left, 0px);
+    right: env(safe-area-inset-right, 0px);
+    width: auto;
+  }
+  .chat-panel.mobile-fullscreen {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+  .chat-panel .chat-input-area {
+    padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* ② Duo 外屏竖（382×580 / 466×678, sar=84）与内屏分窗（385×571）：紧凑纵深 + 右侧安全区避让 */
+.room[data-duo-screen="duo-outer-portrait"] .sidebar-left {
+  width: min(240px, calc(100vw - env(safe-area-inset-right, 0px) - 36px));
+}
+.room[data-duo-screen="duo-outer-portrait"] .channel-name-display {
+  font-size: 15px;
+}
+.room[data-duo-screen="duo-outer-portrait"] .placeholder-icon {
+  font-size: 40px;
+  margin-bottom: 4px;
+}
+.room[data-duo-screen="duo-outer-portrait"] .placeholder-title {
+  font-size: 19px;
+}
+.room[data-duo-screen="duo-outer-portrait"] .placeholder-text {
+  font-size: 13px;
+  max-width: 260px;
+}
+.room[data-duo-screen="duo-outer-portrait"] .placeholder-actions {
+  gap: 8px;
+}
+.room[data-duo-screen="duo-outer-portrait"] .placeholder-btn {
+  padding: 10px 14px;
+  font-size: 14px;
+}
+.room[data-duo-screen="duo-outer-portrait"] .main-controls {
+  padding: 6px 8px;
+  gap: 6px;
+}
+
+/* ③ Duo 内屏竖（669×867~951, sat=82, sab=34）：宽裕方屏 + 居中底部聊天卡片 + 多列成员 */
+.room[data-duo-screen="duo-inner-portrait"] .sidebar-left {
+  width: 268px;
+}
+.room[data-duo-screen="duo-inner-portrait"] .participants-list {
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 18px;
+}
+.room[data-duo-screen="duo-inner-portrait"] .chat-panel:not(.mobile-fullscreen) {
+  max-width: 540px;
+  margin-inline: auto;
+  border-radius: 20px 20px 0 0;
+}
+.room[data-duo-screen="duo-inner-portrait"] .chat-panel.mobile-fullscreen {
+  max-width: none;
+  border-radius: 0;
+}
+
+/* ④ Duo 外屏横（594×368 / 678×466, sab=21）：超矮横屏紧凑排布 + 胶囊高于手势条 */
+.room[data-duo-screen="duo-outer-landscape"] {
+  --ctrl-btn-size: 38px;
+  --ctrl-icon-size: 19px;
+}
+.room[data-duo-screen="duo-outer-landscape"] .main-controls {
+  padding: 5px 8px;
+  gap: 6px;
+  bottom: max(16px, calc(env(safe-area-inset-bottom, 0px) + 10px));
+}
+.room[data-duo-screen="duo-outer-landscape"] .control-btn {
+  min-width: 38px;
+  min-height: 38px;
+  width: 38px;
+  height: 38px;
+}
+.room[data-duo-screen="duo-outer-landscape"] .volume-slider-wrapper {
+  height: 96px;
+}
+.room[data-duo-screen="duo-outer-landscape"] .chat-panel {
+  width: min(280px, calc(100vw - env(safe-area-inset-left, 0px) - 48px));
+  min-width: 240px;
+}
+.room[data-duo-screen="duo-outer-landscape"] .placeholder-icon {
+  font-size: 30px;
+}
+.room[data-duo-screen="duo-outer-landscape"] .placeholder-title {
+  font-size: 17px;
+}
+.room[data-duo-screen="duo-outer-landscape"] .placeholder-text {
+  font-size: 12px;
+}
+.room[data-duo-screen="duo-outer-landscape"] .channel-placeholder {
+  gap: 4px;
+  padding-bottom: 64px;
+}
+.room[data-duo-screen="duo-outer-landscape"] .more-menu {
+  max-height: calc(100dvh - 88px);
+  overflow-y: auto;
+}
+.room[data-duo-screen="duo-outer-landscape"] .online-users-section {
+  max-height: 24%;
+}
+.room[data-duo-screen="duo-outer-landscape"] .chat-emoji-panel {
+  max-height: 92px;
+  grid-template-columns: repeat(7, 1fr);
+}
+.room[data-duo-screen="duo-outer-landscape"] .chat-at-panel {
+  max-height: 92px;
+}
+
+/* 矮横屏（Duo 外屏横 594×368 / 678×466 及常规 iPhone 横屏）：登录卡片与各类弹窗防纵向裁切 */
+@media (max-height: 490px) and (orientation: landscape) {
+  .lobby {
+    height: 100dvh;
+    padding: 10px 16px;
+  }
+  .lobby-container {
+    padding: 18px 22px;
+    max-height: calc(100dvh - 20px);
+    overflow-y: auto;
+  }
+  .lobby .logo {
+    margin-bottom: 10px;
+    gap: 10px;
+  }
+  .lobby .logo-icon {
+    font-size: 30px;
+  }
+  .lobby .logo h1 {
+    font-size: 22px;
+  }
+  .lobby .subtitle {
+    margin-bottom: 14px;
+    font-size: 13px;
+  }
+  .lobby .input-group {
+    gap: 10px;
+  }
+  .lobby .input-group input,
+  .lobby .primary-btn {
+    padding: 10px 14px;
+  }
+  .modal {
+    padding: 8px 16px;
+  }
+  .modal-content {
+    max-height: calc(100dvh - 16px);
+  }
+  .modal-header {
+    padding: 10px 16px;
+  }
+  .modal-header h3 {
+    font-size: 16px;
+  }
+  .modal-body {
+    padding: 12px 16px;
+  }
+  .modal-footer {
+    padding: 10px 16px;
+  }
+}
+
+/* ⑤ Duo 内屏横（951×585~669, sab=21）：类平板宽横屏，宽裕抽屉 + 舒适圆钮 + 严格四边安全区 */
+.room[data-duo-screen="duo-inner-landscape"] {
+  --ctrl-btn-size: 44px;
+  --ctrl-icon-size: 22px;
+}
+.room[data-duo-screen="duo-inner-landscape"] .main-controls {
+  padding: 7px 10px;
+  gap: 10px;
+  bottom: max(20px, calc(env(safe-area-inset-bottom, 0px) + 12px));
+}
+.room[data-duo-screen="duo-inner-landscape"] .control-btn {
+  min-width: 44px;
+  min-height: 44px;
+  width: 44px;
+  height: 44px;
+}
+.room[data-duo-screen="duo-inner-landscape"] .sidebar-left {
+  width: 268px;
+  min-width: 268px;
+}
+.room[data-duo-screen="duo-inner-landscape"] .chat-panel {
+  width: min(350px, calc(100vw - env(safe-area-inset-left, 0px) - 64px));
+  min-width: 300px;
+}
+.room[data-duo-screen="duo-inner-landscape"] .chat-header,
+.room[data-duo-screen="duo-inner-landscape"] .chat-messages,
+.room[data-duo-screen="duo-inner-landscape"] .chat-input-area {
+  padding-right: max(12px, env(safe-area-inset-right, 0px));
+}
+.room[data-duo-screen="duo-inner-landscape"] .chat-input-area {
+  padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+}
+
+/* ⑥ Duo 折叠双屏（Safari 27.1+ / Chrome 138+ Viewport Segments）
+   - 书本态（horizontal-viewport-segments: 2，竖铰链）：左屏=主舞台+胶囊居中左屏；右屏=全高独立聊天列
+   - 悬停/桌面态（vertical-viewport-segments: 2，横铰链）：上屏=主舞台+胶囊避开铰链；下屏=全宽独立聊天列 */
+@media (horizontal-viewport-segments: 2) {
+  :root {
+    --segL-w: env(viewport-segment-width 0 0);
+    --segR-w: env(viewport-segment-width 1 0);
+  }
+  .room:has(.chat-panel.mobile-expanded) .current-channel {
+    width: var(--segL-w);
+    max-width: var(--segL-w);
+  }
+  .room.mobile-share-stage:has(.chat-panel.mobile-expanded) .screen-share-container:not(.hidden) {
+    width: var(--segL-w) !important;
+    right: auto !important;
+  }
+  /* 胶囊居中于左屏，绝不压在中间铰链上 */
+  .main-controls {
+    left: calc(var(--segL-w) / 2) !important;
+    max-width: calc(var(--segL-w) - 16px) !important;
+  }
+  .chat-panel {
+    position: fixed !important;
+    top: 0 !important;
+    bottom: 0 !important;
+    left: calc(100% - var(--segR-w)) !important;
+    right: 0 !important;
+    width: var(--segR-w) !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    height: 100dvh !important;
+    border-radius: 0 !important;
+    margin-inline: 0 !important;
+    transform: translateX(100%);
+    visibility: hidden !important;
+    pointer-events: none !important;
+    z-index: 420 !important;
+  }
+  .chat-panel.mobile-expanded {
+    transform: translateX(0) !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
+  }
+  .chat-panel .chat-sheet-handle {
+    display: none !important;
+  }
+  .chat-panel .chat-header {
+    padding-top: calc(env(safe-area-inset-top, 0px) + 12px);
+    padding-right: max(12px, env(safe-area-inset-right, 0px));
+  }
+  .chat-panel .chat-input-area {
+    padding-right: max(10px, env(safe-area-inset-right, 0px));
+    padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (vertical-viewport-segments: 2) {
+  :root {
+    --segT-h: env(viewport-segment-height 0 0);
+    --segB-h: env(viewport-segment-height 0 1);
+  }
+  .room:has(.chat-panel.mobile-expanded) .current-channel {
+    max-height: var(--segT-h);
+  }
+  .room.mobile-share-stage:has(.chat-panel.mobile-expanded) .screen-share-container:not(.hidden) {
+    height: var(--segT-h) !important;
+    bottom: auto !important;
+  }
+  /* 横铰链聊天打开时，胶囊上移至上屏底部（铰链上方），不遮挡下屏输入区 */
+  .room:has(.chat-panel.mobile-expanded) .main-controls {
+    bottom: calc(var(--segB-h) + 12px) !important;
+  }
+  .chat-panel {
+    position: fixed !important;
+    top: calc(100% - var(--segB-h)) !important;
+    bottom: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    width: 100% !important;
+    height: var(--segB-h) !important;
+    min-height: 0 !important;
+    max-width: none !important;
+    max-height: none !important;
+    border-radius: 0 !important;
+    margin-inline: 0 !important;
+    transform: translateY(100%);
+    visibility: hidden !important;
+    pointer-events: none !important;
+    z-index: 420 !important;
+  }
+  .chat-panel.mobile-expanded {
+    transform: translateY(0) !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
+  }
+  .chat-panel .chat-sheet-handle {
+    display: none !important;
+  }
+  .chat-panel .chat-header {
+    padding-left: max(12px, env(safe-area-inset-left, 0px));
+    padding-right: max(12px, env(safe-area-inset-right, 0px));
+  }
+  .chat-panel .chat-input-area {
+    padding-left: max(10px, env(safe-area-inset-left, 0px));
+    padding-right: max(10px, env(safe-area-inset-right, 0px));
+    padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 /* ====== 移动端共享默认全屏沉浸舞台 + 悬浮 HUD（去拖拽手柄，竖屏/横屏/Duo 统一体验） ====== */
@@ -5196,13 +5552,13 @@ body {
     align-items: center !important;
     justify-content: center !important;
     border-radius: 999px !important;
-    background: rgba(26, 29, 35, 0.78) !important;
+    background: rgba(38, 39, 42, 0.80) !important;
     backdrop-filter: blur(14px) !important;
     -webkit-backdrop-filter: blur(14px) !important;
     border: 1px solid rgba(255, 255, 255, 0.1) !important;
     box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4) !important;
     color: #e8eaed !important;
-    z-index: 290 !important;
+    z-index: 430 !important;
     transition: opacity 220ms cubic-bezier(0.2, 0.8, 0.2, 1), transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1) !important;
   }
 
@@ -5221,7 +5577,7 @@ body {
     flex-wrap: nowrap !important;
     align-items: center !important;
     border-radius: 999px !important;
-    background: rgba(26, 29, 35, 0.78) !important;
+    background: rgba(38, 39, 42, 0.80) !important;
     backdrop-filter: blur(14px) !important;
     -webkit-backdrop-filter: blur(14px) !important;
     border: 1px solid rgba(255, 255, 255, 0.1) !important;
@@ -5236,11 +5592,15 @@ body {
     color: #e8eaed !important;
   }
 
-  /* 视频内置浮标/按钮下移避开顶部悬浮 HUD 药丸 */
+  /* 视频内置浮标/按钮下移避开顶部悬浮 HUD 药丸，且严格避让左右安全区、防名称与按钮重叠 */
   .room.mobile-share-stage .screen-share-label {
     top: calc(env(safe-area-inset-top, 0px) + 64px) !important;
     left: max(12px, env(safe-area-inset-left, 0px)) !important;
-    background: rgba(26, 29, 35, 0.72) !important;
+    max-width: calc(100vw - max(12px, env(safe-area-inset-left, 0px)) - max(12px, env(safe-area-inset-right, 0px)) - 224px) !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+    background: rgba(38, 39, 42, 0.74) !important;
     backdrop-filter: blur(10px) !important;
     -webkit-backdrop-filter: blur(10px) !important;
     border: 1px solid rgba(255, 255, 255, 0.08) !important;
@@ -5253,12 +5613,41 @@ body {
   .room.mobile-share-stage .screen-orientation-btn,
   .room.mobile-share-stage .screen-fullscreen-btn {
     top: calc(env(safe-area-inset-top, 0px) + 64px) !important;
+    border-radius: 999px !important;
+    background: rgba(38, 39, 42, 0.78) !important;
+    backdrop-filter: blur(12px) !important;
+    -webkit-backdrop-filter: blur(12px) !important;
+    border: 1px solid rgba(255, 255, 255, 0.10) !important;
+    transition: opacity 220ms ease !important;
+  }
+  .room.mobile-share-stage .screen-fullscreen-btn { right: max(12px, env(safe-area-inset-right, 0px)) !important; }
+  .room.mobile-share-stage .screen-minimize-btn { right: calc(max(12px, env(safe-area-inset-right, 0px)) + 52px) !important; }
+  .room.mobile-share-stage .screen-orientation-btn { right: calc(max(12px, env(safe-area-inset-right, 0px)) + 104px) !important; }
+  .room.mobile-share-stage .screen-stop-view-btn { right: calc(max(12px, env(safe-area-inset-right, 0px)) + 156px) !important; }
+
+  .room.mobile-share-stage .screen-remote-control-btn {
+    top: calc(env(safe-area-inset-top, 0px) + 114px) !important;
+    right: max(12px, env(safe-area-inset-right, 0px)) !important;
+    border-radius: 999px !important;
     transition: opacity 220ms ease !important;
   }
 
-  .room.mobile-share-stage .screen-remote-control-btn {
-    top: calc(env(safe-area-inset-top, 0px) + 110px) !important;
-    transition: opacity 220ms ease !important;
+  /* Duo 外屏横等矮横屏下紧凑视频操作圆钮（36×36，防拥挤与碰撞） */
+  .room.mobile-share-stage[data-duo-screen="duo-outer-landscape"] .screen-stop-view-btn,
+  .room.mobile-share-stage[data-duo-screen="duo-outer-landscape"] .screen-minimize-btn,
+  .room.mobile-share-stage[data-duo-screen="duo-outer-landscape"] .screen-orientation-btn,
+  .room.mobile-share-stage[data-duo-screen="duo-outer-landscape"] .screen-fullscreen-btn {
+    width: 36px !important;
+    height: 36px !important;
+    top: calc(env(safe-area-inset-top, 0px) + 60px) !important;
+  }
+  .room.mobile-share-stage[data-duo-screen="duo-outer-landscape"] .screen-minimize-btn { right: calc(max(12px, env(safe-area-inset-right, 0px)) + 44px) !important; }
+  .room.mobile-share-stage[data-duo-screen="duo-outer-landscape"] .screen-orientation-btn { right: calc(max(12px, env(safe-area-inset-right, 0px)) + 88px) !important; }
+  .room.mobile-share-stage[data-duo-screen="duo-outer-landscape"] .screen-stop-view-btn { right: calc(max(12px, env(safe-area-inset-right, 0px)) + 132px) !important; }
+  .room.mobile-share-stage[data-duo-screen="duo-outer-landscape"] .screen-remote-control-btn {
+    width: 36px !important;
+    height: 36px !important;
+    top: calc(env(safe-area-inset-top, 0px) + 102px) !important;
   }
 
   .room.mobile-share-stage .screen-share-bar {
@@ -5268,7 +5657,7 @@ body {
     bottom: calc(env(safe-area-inset-bottom, 0px) + 78px) !important;
     z-index: 280 !important;
     border-radius: 999px !important;
-    background: rgba(26, 29, 35, 0.78) !important;
+    background: rgba(38, 39, 42, 0.80) !important;
     backdrop-filter: blur(12px) !important;
     -webkit-backdrop-filter: blur(12px) !important;
     border: 1px solid rgba(255, 255, 255, 0.08) !important;
@@ -5277,7 +5666,7 @@ body {
 
   /* 底部控制胶囊位于视频舞台上方 */
   .room.mobile-share-stage .main-controls {
-    z-index: 300 !important;
+    z-index: 400 !important;
   }
 
   /* ═══ 纯净观看态（.hud-hidden）：全部悬浮 HUD 平滑淡出，视频 100% 无遮挡 ═══ */
@@ -5290,7 +5679,7 @@ body {
 
   .room.mobile-share-stage.hud-hidden .main-controls {
     opacity: 0 !important;
-    transform: translateX(-50%) translateY(20px) !important;
+    transform: translate3d(-50%, 20px, 0) !important;
     pointer-events: none !important;
   }
 
@@ -5303,6 +5692,52 @@ body {
   .room.mobile-share-stage.hud-hidden .screen-share-bar {
     opacity: 0 !important;
     pointer-events: none !important;
+  }
+}
+
+/* ====== iOS 隐藏无效的「横竖屏切换」按钮并收拢共享画面顶部按钮间距 ====== */
+html.ios-device #toggleOrientationBtn,
+html.ios-device .orientation-btn,
+html.ios-device #screenOrientationBtn,
+html.ios-device .screen-orientation-btn,
+html.ios-device .more-menu-item[data-target="toggleOrientationBtn"] {
+  display: none !important;
+}
+html.ios-device .screen-stop-view-btn {
+  right: 116px;
+}
+@media (max-width: 1024px) {
+  html.ios-device .room.mobile-share-stage .screen-stop-view-btn {
+    right: calc(max(12px, env(safe-area-inset-right, 0px)) + 104px) !important;
+  }
+  html.ios-device .room.mobile-share-stage .screen-share-label {
+    max-width: calc(100vw - max(12px, env(safe-area-inset-left, 0px)) - max(12px, env(safe-area-inset-right, 0px)) - 172px) !important;
+  }
+  html.ios-device .room.mobile-share-stage[data-duo-screen="duo-outer-landscape"] .screen-stop-view-btn {
+    right: calc(max(12px, env(safe-area-inset-right, 0px)) + 88px) !important;
+  }
+}
+@supports (-webkit-touch-callout: none) {
+  #toggleOrientationBtn,
+  .orientation-btn,
+  #screenOrientationBtn,
+  .screen-orientation-btn,
+  .more-menu-item[data-target="toggleOrientationBtn"] {
+    display: none !important;
+  }
+  .screen-stop-view-btn {
+    right: 116px;
+  }
+  @media (max-width: 1024px) {
+    .room.mobile-share-stage .screen-stop-view-btn {
+      right: calc(max(12px, env(safe-area-inset-right, 0px)) + 104px) !important;
+    }
+    .room.mobile-share-stage .screen-share-label {
+      max-width: calc(100vw - max(12px, env(safe-area-inset-left, 0px)) - max(12px, env(safe-area-inset-right, 0px)) - 172px) !important;
+    }
+    .room.mobile-share-stage[data-duo-screen="duo-outer-landscape"] .screen-stop-view-btn {
+      right: calc(max(12px, env(safe-area-inset-right, 0px)) + 88px) !important;
+    }
   }
 }
 

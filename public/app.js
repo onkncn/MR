@@ -450,6 +450,9 @@ function isIOS() {
     return /iPad|iPhone|iPod/.test(navigator.userAgent) ||
            (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 }
+if (isIOS()) {
+    document.documentElement.classList.add('ios-device');
+}
 
 function isAndroid() {
     return /Android/i.test(navigator.userAgent);
@@ -459,12 +462,16 @@ function isMobileDevice() {
     return isIOS() || isAndroid();
 }
 
+function isDrawerLandscape() {
+    return window.innerWidth <= 1024 && window.matchMedia('(orientation: landscape)').matches;
+}
+
+function isDrawerOrMobile() {
+    return window.innerWidth <= 768 || isDrawerLandscape();
+}
+
 function initSidebar() {
-    const isMobile = window.innerWidth <= 768;
-    // BUGFIX: M20 横屏抽屉模式（v2.9）— 抽屉模式默认收起
-    const isDrawerMode = window.innerWidth <= 1024
-        && window.matchMedia('(orientation: landscape)').matches;
-    if (isMobile || isDrawerMode) {
+    if (isDrawerOrMobile()) {
         sidebarOpen = false;
         sidebar.classList.add('closed');
         sidebar.classList.remove('open');
@@ -512,7 +519,15 @@ window.addEventListener('resize', () => {
                 chatPanel.style.cssText = '';
             }
             const mc = document.querySelector('.main-controls');
-            if (mc) mc.classList.remove('auto-hidden', 'menu-open', 'drawer-open');
+            if (mc) {
+                mc.classList.remove('auto-hidden', 'menu-open', 'drawer-open');
+                mc.style.display = '';
+                mc.style.opacity = '';
+                mc.style.pointerEvents = '';
+                mc.style.transform = '';
+            }
+            const curCh = document.querySelector('.current-channel');
+            if (curCh) curCh.style.display = '';
             document.querySelectorAll('.control-btn-wrapper.active, .control-btn-wrapper.dragging').forEach(w => w.classList.remove('active', 'dragging'));
             document.querySelectorAll('.more-menu-backdrop').forEach(el => el.remove());
             const mm = document.getElementById('moreMenu');
@@ -556,63 +571,87 @@ window.addEventListener('orientationchange', () => {
     setTimeout(fireResize, 600);
 });
 
-// ====== 横屏上滑隐藏频道名 ======
-// 移动端横屏时，在中间屏幕区域上滑隐藏频道 header，下滑恢复
-(function initHeaderSwipeToggle() {
-    const mainContent = document.querySelector('.main-content');
-    const channelHeader = document.querySelector('.channel-header');
-    console.log('[HeaderSwipe] 初始化:', { mainContent: !!mainContent, channelHeader: !!channelHeader });
-    if (!mainContent || !channelHeader) return;
+// ====== iPhone Duo 全形态感知 + 折叠双屏姿态适配（替代已下线的旧版上滑手柄） ======
+const duoPostureController = (function initDuoPosture() {
+    let autoOpenedChat = false;
 
-    let startY = 0;
-    let startTarget = null;
-    const SWIPE_THRESHOLD = 30; // 最小滑动距离
-
-    mainContent.addEventListener('touchstart', (e) => {
-        // 仅在横屏移动端生效
-        const isLandscape = window.matchMedia('(orientation: landscape)').matches;
-        const isMobile = window.innerWidth <= 1024;
-        if (!isLandscape || !isMobile) return;
-
-        // 忽略控制栏和侧边栏区域的触摸
-        const target = e.target;
-        if (target.closest('.main-controls') || target.closest('.sidebar-left')) return;
-
-        startY = e.touches[0].clientY;
-        startTarget = target;
-        console.log('[HeaderSwipe] touchstart:', { startY, target: target.className });
-    }, { passive: true });
-
-    mainContent.addEventListener('touchend', (e) => {
-        if (startY === 0) return;
-
-        const isLandscape = window.matchMedia('(orientation: landscape)').matches;
-        const isMobile = window.innerWidth <= 1024;
-        if (!isLandscape || !isMobile) {
-            startY = 0;
-            return;
-        }
-
-        const endY = e.changedTouches[0].clientY;
-        const deltaY = endY - startY;
-        console.log('[HeaderSwipe] touchend:', { startY, endY, deltaY, threshold: SWIPE_THRESHOLD });
-
-        if (Math.abs(deltaY) >= SWIPE_THRESHOLD) {
-            if (deltaY < 0) {
-                // 上滑 → 隐藏频道 header
-                channelHeader.classList.add('header-hidden');
-                console.log('[HeaderSwipe] 上滑隐藏频道 header');
-            } else {
-                // 下滑 → 显示频道 header
-                channelHeader.classList.remove('header-hidden');
-                console.log('[HeaderSwipe] 下滑显示频道 header');
+    function detectDuoScreen() {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        if (h > w) {
+            if (w <= 700 && (w / Math.max(h, 1)) >= 0.6) {
+                return w >= 540 ? 'duo-inner-portrait' : 'duo-outer-portrait';
             }
-            syncHeaderHiddenState();
+            return w <= 768 ? 'phone-portrait' : 'desktop';
+        }
+        if (w <= 1024) {
+            if (w <= 700 && h <= 490) return 'duo-outer-landscape';
+            if (w >= 880 && h >= 520) return 'duo-inner-landscape';
+            return 'phone-landscape';
+        }
+        return 'desktop';
+    }
+
+    function detectSegments() {
+        try {
+            if (window.matchMedia('(horizontal-viewport-segments: 2)').matches) return 'horizontal';
+            if (window.matchMedia('(vertical-viewport-segments: 2)').matches) return 'vertical';
+        } catch (e) {}
+        return 'single';
+    }
+
+    function sync() {
+        const screenType = detectDuoScreen();
+        const segments = detectSegments();
+        const dp = navigator.devicePosture;
+        const posture = (dp && dp.type) || 'continuous';
+
+        document.documentElement.dataset.duoScreen = screenType;
+        document.documentElement.dataset.posture = posture;
+        document.documentElement.dataset.segments = segments;
+        if (room) {
+            room.dataset.duoScreen = screenType;
+            room.dataset.posture = posture;
+            room.dataset.segments = segments;
         }
 
-        startY = 0;
-        startTarget = null;
+        // Device Posture 折叠双屏自动联动：折起进双屏自动展开聊天，展平仅收回自动展开的聊天
+        if (dp && typeof currentChannel !== 'undefined' && currentChannel && typeof chatPanel !== 'undefined' && chatPanel) {
+            const folded = posture === 'folded';
+            if (folded && !chatPanel.classList.contains('mobile-expanded') && typeof expandMobileChat === 'function') {
+                expandMobileChat();
+                autoOpenedChat = true;
+            } else if (!folded && autoOpenedChat) {
+                if (chatPanel.classList.contains('mobile-expanded') && typeof collapseMobileChat === 'function') {
+                    collapseMobileChat();
+                }
+                autoOpenedChat = false;
+            }
+        }
+        return { screenType, posture, segments, autoOpenedChat };
+    }
+
+    window.addEventListener('resize', sync, { passive: true });
+    window.addEventListener('orientationchange', () => {
+        sync();
+        setTimeout(sync, 250);
     }, { passive: true });
+    if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', sync, { passive: true });
+    }
+    if (navigator.devicePosture && navigator.devicePosture.addEventListener) {
+        navigator.devicePosture.addEventListener('change', sync);
+    }
+    try {
+        ['(horizontal-viewport-segments: 2)', '(vertical-viewport-segments: 2)'].forEach((q) => {
+            const mql = window.matchMedia(q);
+            if (mql && mql.addEventListener) mql.addEventListener('change', sync);
+        });
+    } catch (e) {}
+
+    sync();
+    window.__duoPostureInfo = sync;
+    return { sync };
 })();
 
 // BUGFIX: M20 横屏抽屉模式 — header 隐藏/显示时同步主内容 padding
@@ -720,6 +759,14 @@ function expandMobileChat() {
     chatPanel.style.maxHeight = '';
     chatPanel.classList.add('mobile-expanded');
     clearMentionBadge(); // M71: 打开聊天时清除被@未读角标（v2.66）
+    // 窄横屏（如 Duo 外屏横 594×368 且非双屏分段）：抽屉互斥，打开聊天时自动收起左侧栏防重叠
+    const segMode = document.documentElement.dataset.segments || 'single';
+    if (isDrawerLandscape() && window.innerWidth < 760 && segMode === 'single' && sidebar.classList.contains('open')) {
+        closeSidebar();
+    }
+    // 展开聊天时自动关闭更多菜单与音量浮层，防止浮层堆叠
+    if (typeof window.__closeMoreMenu === 'function') window.__closeMoreMenu();
+    document.querySelectorAll('.control-btn-wrapper.active').forEach(w => w.classList.remove('active'));
     // M44: 竖屏全屏聊天页（v2.39）— 仿飞书
     // 竖屏：聊天面板全屏化，在线用户区隐藏（成员移到右上角入口）
     // 横屏：保持右抽屉模式不动（保护灵动岛避让）
@@ -910,18 +957,18 @@ function showMainContentOnKbClose() {
 function syncChatKeyboardViewport() {
     const vv = window.visualViewport;
     if (!vv || !chatPanel) return;
-    // M52: 键盘弹出/收起动画结束后延迟重同步（v2.47）— 防止面板卡在动画
-    // 中间态高度（vv 短暂收缩时被捕获，如 vv=200），导致面板只占屏幕顶部
-    // 一条、工具栏浮在顶部、共享视频从面板下方露出。400ms 后按最终 vv 值
-    // 重设面板高度，最终一定收敛到正确值。
+    // 仅在竖屏全屏聊天或软键盘真实弹出时接管视口高度；横屏抽屉未弹键盘时绝不隐藏主内容和控制栏！
+    const shouldTakeoverViewport = (vvObj) => {
+        if (!chatPanel.classList.contains('mobile-expanded') || window.innerWidth > 1024) return false;
+        const isPortrait = window.innerHeight > window.innerWidth;
+        const kbOpen = vvObj && vvObj.height < (window.innerHeight - 60);
+        return isPortrait || kbOpen;
+    };
     clearTimeout(kbSettleTimer);
     kbSettleTimer = setTimeout(() => {
         const vv2 = window.visualViewport;
         if (!vv2 || !chatPanel) return;
-        if (chatPanel.classList.contains('mobile-expanded') && window.innerWidth <= 1024) {
-            // M62: 延迟重同步同样回退到 v2.55（v2.57）
-            // M70: top 跟随 vv.offsetTop（v2.65）— iOS 键盘滚动 visual viewport，
-            // 面板 top 补偿 offsetTop → 视觉位置恒 0，返回按钮纹丝不动
+        if (shouldTakeoverViewport(vv2)) {
             chatPanel.style.height = vv2.height + 'px';
             chatPanel.style.minHeight = vv2.height + 'px';
             chatPanel.style.maxHeight = vv2.height + 'px';
@@ -929,42 +976,20 @@ function syncChatKeyboardViewport() {
             chatPanel.style.bottom = 'auto';
             chatPanel.style.zIndex = '500';
             lockBodyScroll();
-            hideMainContentOnKb();
+            if (window.innerHeight > window.innerWidth) hideMainContentOnKb();
             startKbCompensateLoop();
         }
     }, 400);
-    // M50: 键盘弹出前先确保竖屏展开态面板全屏覆盖主内容区（v2.45）
-    // 修复"点开键盘后共享视频露出来"：面板若处于 bottom sheet 展开（无
-    // mobile-fullscreen），键盘弹出后只占屏幕下方一部分，顶部露出主内容区
-    // （含屏幕共享视频）。任何路径展开的面板，竖屏键盘弹出时都强制全屏。
     ensureChatPanelFullscreen();
-    // M48: 面板高度始终跟随可视视口（v2.43）— 键盘和浏览器地址栏都会压缩可视区。
-    // 原实现只在输入聚焦时收缩，但安卓 Chrome 会拦截无手势自动 focus →
-    // 输入框未聚焦时不收缩 → 面板 height:100%（基于含地址栏的 innerHeight）→
-    // 输入栏沉到可视区下方（"聊天框在画布下方"）。改为：只要移动端展开，
-    // 面板高度恒等于 visualViewport.height，输入栏永远在屏幕内。
-    // M53: 键盘弹出时终极兜底（v2.48）— 无论面板之前处于什么状态/模式，
-    // 只要移动端展开 + 键盘弹出，强制面板覆盖可视区 + z-index 最高。
-    // 修复"点开键盘后输入框上方衔接的是共享屏幕"：共享视频（竖屏 sticky z35 /
-    // 横屏 fixed z25）理论上低于面板，但若面板高度不足或 z-index 被覆盖，
-    // 输入框上方会露出主内容区。强制 z-index:500 盖过所有浮层（modal 9999 除外）。
-    if (chatPanel.classList.contains('mobile-expanded') && window.innerWidth <= 1024) {
-        // M62: 回退到 v2.55 画面逻辑（v2.57）— 用户确认 v2.55 画面没问题。
-        // 撤销 M61（面板 40% 下半部分），恢复：面板全屏覆盖可视区（0-vv）
-        // + 键盘弹出时隐藏主内容区（M58）+ 收起时延迟恢复（M60）。
+    if (shouldTakeoverViewport(vv)) {
         chatPanel.style.height = vv.height + 'px';
         chatPanel.style.minHeight = vv.height + 'px';
         chatPanel.style.maxHeight = vv.height + 'px';
-        // M70: top 跟随 vv.offsetTop（v2.65）— iOS 键盘滚动 visual viewport，
-        // 面板 top 补偿 offsetTop → 视觉位置恒 0，返回按钮纹丝不动
         chatPanel.style.top = (vv.offsetTop || 0) + 'px';
         chatPanel.style.bottom = 'auto';
         chatPanel.style.zIndex = '500';
-        // M54: 键盘弹出时防滚动（v2.49）— iOS 强制滚动会把 fixed 面板滚出可视区
         lockBodyScroll();
-        // M58: 隐藏主内容区（v2.53）— 输入法工具条半透明会透出共享视频
-        hideMainContentOnKb();
-        // M70: 启动 rAF 持续补偿（v2.65）— 填平事件间隙，面板 top 每帧跟随 offsetTop
+        if (window.innerHeight > window.innerWidth) hideMainContentOnKb();
         startKbCompensateLoop();
     } else {
         chatPanel.style.height = '';
@@ -974,9 +999,7 @@ function syncChatKeyboardViewport() {
         chatPanel.style.bottom = '';
         chatPanel.style.zIndex = '';
         unlockBodyScroll();
-        // M70: 停止 rAF 补偿循环（v2.65）
         stopKbCompensateLoop();
-        // M60: 延迟恢复主内容区（等键盘完全收起、布局稳定，防跳变）
         scheduleShowMainContent();
     }
 }
@@ -1170,13 +1193,15 @@ document.querySelector('.chat-header')?.addEventListener('click', (e) => {
     }
     
     function openMoreMenu() {
-        // M31: 菜单右缘对齐控制栏右缘（v2.24）— 不再贴屏幕右缘 12px
-        // 控制栏是居中胶囊，right:12px 固定会让菜单贴屏幕边；改为跟随胶囊。
+        // 打开更多菜单前先收起已展开的音量浮层，避免横屏矮屏浮层重叠
+        document.querySelectorAll('.control-btn-wrapper.active').forEach(w => w.classList.remove('active'));
+        // M31: 菜单右缘/底缘严格锚定底部胶囊上方（适配 Duo 外横 594×368 / 内横 951×585 / 双屏）
         const mainControls = document.querySelector('.main-controls');
         if (mainControls) {
             const cr = mainControls.getBoundingClientRect();
             const gap = 6;
             moreMenu.style.right = Math.max(8, Math.round(window.innerWidth - cr.right + gap)) + 'px';
+            moreMenu.style.bottom = Math.max(72, Math.round(window.innerHeight - cr.top + 10)) + 'px';
         }
         moreMenu.classList.add('open');
         if (!backdrop) {
@@ -1487,6 +1512,7 @@ allVolumeWrappers.forEach((wrapper) => {
         allVolumeWrappers.forEach((w) => {
             if (w !== wrapper && !w.classList.contains('dragging')) w.classList.remove('active');
         });
+        if (typeof window.__closeMoreMenu === 'function') window.__closeMoreMenu();
         wrapper.classList.add('active');
     }
 
@@ -1507,15 +1533,27 @@ allVolumeWrappers.forEach((wrapper) => {
         if (e.pointerType === 'mouse') scheduleHide(260);
     });
 
-    // 移动端触摸：轻点照常切换并唤出滑块；长按 ≥300ms 仅展开音量条不误切静音
-    btn.addEventListener('touchstart', () => {
+    // 移动端触摸：轻点不做 DOM 显隐变更（防止 iOS WebKit tap-to-hover 吞掉 click），
+    // 直接触发原生 click 切换静音；长按 ≥320ms 弹出毛玻璃音量条且不误切静音
+    let touchStartX = 0;
+    let touchStartY = 0;
+    btn.addEventListener('touchstart', (e) => {
         suppressNextClick = false;
-        showSlider();
+        const t = e.touches && e.touches[0];
+        touchStartX = t ? t.clientX : 0;
+        touchStartY = t ? t.clientY : 0;
         clearTimeout(longPressTimer);
         longPressTimer = setTimeout(() => {
             suppressNextClick = true;
             showSlider();
-        }, 300);
+        }, 320);
+    }, { passive: true });
+    btn.addEventListener('touchmove', (e) => {
+        const t = e.touches && e.touches[0];
+        if (!t) return;
+        if (Math.hypot(t.clientX - touchStartX, t.clientY - touchStartY) > 10) {
+            clearTimeout(longPressTimer);
+        }
     }, { passive: true });
     btn.addEventListener('touchend', () => { clearTimeout(longPressTimer); }, { passive: true });
     btn.addEventListener('touchcancel', () => { clearTimeout(longPressTimer); }, { passive: true });
@@ -1753,8 +1791,16 @@ if (screenShareVideoEl) {
             showPlayOverlay();
         }
 
-        // 移动端共享舞台：单击画面丝滑切换全部悬浮 HUD（顶栏药丸 + 底部胶囊 + 视频操作按钮）
+        // 移动端共享舞台：若侧边栏或聊天抽屉正处于展开态，单击共享画面优先关闭抽屉，不误隐藏 HUD
         if (window.innerWidth <= 1024) {
+            const sbOpen = sidebar && sidebar.classList.contains('open');
+            const cpOpen = chatPanel && chatPanel.classList.contains('mobile-expanded');
+            if (sbOpen || cpOpen) {
+                if (sbOpen) closeSidebar();
+                if (cpOpen) collapseMobileChat();
+                mobileShareHud.show(3500);
+                return;
+            }
             mobileShareHud.toggle();
         }
     });
@@ -2249,15 +2295,16 @@ function initResizeHandles() {
     
     // 边缘滑动拉出面板
     let edgeSwipeStartX = 0;
+    let edgeSwipeStartY = 0;
+    let edgeSwipeLastX = 0;
+    let edgeSwipeLastY = 0;
     let edgeSwipeActive = false;
     let edgeSwipeSide = null; // 'left' or 'right'
+    const EDGE_SWIPE_MIN_DIST = 36;
     
     // BUGFIX: M20 横屏抽屉模式检测（v2.9）—
     // 抽屉模式下边缘滑动改为直接开关抽屉（transform class），不再调宽度
-    const isDrawerMode = () => {
-        const isLandscape = window.matchMedia('(orientation: landscape)').matches;
-        return window.innerWidth <= 1024 && isLandscape;
-    };
+    const isDrawerMode = () => isDrawerLandscape();
     
     // 抽屉模式下侧边栏是否展开
     const isSidebarOpen = () => sidebar.classList.contains('open');
@@ -2267,19 +2314,22 @@ function initResizeHandles() {
     document.addEventListener('touchstart', (e) => {
         const touch = e.touches[0];
         const isLandscape = window.matchMedia('(orientation: landscape)').matches;
-        
-        if (!isLandscape) return;
+        if (!isLandscape || !touch) return;
+        // 严禁拦截按钮、底部胶囊、音量条、弹窗的触摸点击
+        if (e.target && e.target.closest && e.target.closest('button, input, textarea, .main-controls, .more-menu, .modal, .volume-control')) return;
         
         if (isDrawerMode()) {
             // 抽屉模式：从左边缘滑动打开侧边栏（已关闭时）
             if (touch.clientX < EDGE_SWIPE_ZONE && !isSidebarOpen()) {
-                edgeSwipeStartX = touch.clientX;
+                edgeSwipeStartX = edgeSwipeLastX = touch.clientX;
+                edgeSwipeStartY = edgeSwipeLastY = touch.clientY;
                 edgeSwipeActive = true;
                 edgeSwipeSide = 'left';
             }
-            // 从右边缘滑动打开聊天（已关闭时）
-            else if (touch.clientX > window.innerWidth - EDGE_SWIPE_ZONE && !isChatOpen()) {
-                edgeSwipeStartX = touch.clientX;
+            // 从右边缘滑动打开聊天（已关闭且已加入频道时）
+            else if (touch.clientX > window.innerWidth - EDGE_SWIPE_ZONE && !isChatOpen() && currentChannel) {
+                edgeSwipeStartX = edgeSwipeLastX = touch.clientX;
+                edgeSwipeStartY = edgeSwipeLastY = touch.clientY;
                 edgeSwipeActive = true;
                 edgeSwipeSide = 'right';
             }
@@ -2287,15 +2337,14 @@ function initResizeHandles() {
         }
         
         // 非抽屉模式：原有宽度逻辑
-        // 左边缘检测：侧边栏隐藏时
         if (touch.clientX < EDGE_SWIPE_ZONE && sidebar.offsetWidth === 0) {
-            edgeSwipeStartX = touch.clientX;
+            edgeSwipeStartX = edgeSwipeLastX = touch.clientX;
+            edgeSwipeStartY = edgeSwipeLastY = touch.clientY;
             edgeSwipeActive = true;
             edgeSwipeSide = 'left';
-        }
-        // 右边缘检测：聊天面板隐藏时
-        else if (touch.clientX > window.innerWidth - EDGE_SWIPE_ZONE && chatPanel.offsetWidth === 0) {
-            edgeSwipeStartX = touch.clientX;
+        } else if (touch.clientX > window.innerWidth - EDGE_SWIPE_ZONE && chatPanel.offsetWidth === 0) {
+            edgeSwipeStartX = edgeSwipeLastX = touch.clientX;
+            edgeSwipeStartY = edgeSwipeLastY = touch.clientY;
             edgeSwipeActive = true;
             edgeSwipeSide = 'right';
         }
@@ -2305,16 +2354,23 @@ function initResizeHandles() {
         if (!edgeSwipeActive) return;
         
         const touch = e.touches[0];
+        if (!touch) return;
+        edgeSwipeLastX = touch.clientX;
+        edgeSwipeLastY = touch.clientY;
         const deltaX = touch.clientX - edgeSwipeStartX;
+        const deltaY = touch.clientY - edgeSwipeStartY;
         
         if (isDrawerMode()) {
-            // 抽屉模式：滑动超过阈值即展开（由 touchend 决定）
-            e.preventDefault();
+            // 只有明确向内侧横向滑动时才阻断默认行为，绝不干扰垂直滚动或轻点
+            const validHorizontal = Math.abs(deltaX) > Math.abs(deltaY) && (
+                (edgeSwipeSide === 'left' && deltaX > 12) ||
+                (edgeSwipeSide === 'right' && deltaX < -12)
+            );
+            if (validHorizontal) e.preventDefault();
             return;
         }
         
         if (edgeSwipeSide === 'left' && deltaX > 0) {
-            // 从左边缘向右滑动：拉出侧边栏
             const newWidth = Math.min(deltaX, 400);
             sidebar.style.width = newWidth + 'px';
             sidebar.style.minWidth = newWidth + 'px';
@@ -2323,7 +2379,6 @@ function initResizeHandles() {
             sidebar.classList.remove('closed');
             e.preventDefault();
         } else if (edgeSwipeSide === 'right' && deltaX < 0) {
-            // 从右边缘向左滑动：拉出聊天面板
             const newWidth = Math.min(-deltaX, 500);
             chatPanel.style.width = newWidth + 'px';
             chatPanel.style.minWidth = newWidth + 'px';
@@ -2338,15 +2393,13 @@ function initResizeHandles() {
         if (!edgeSwipeActive) { edgeSwipeSide = null; return; }
         
         if (isDrawerMode()) {
-            // 抽屉模式：直接切换开合
-            const mainControls = document.querySelector('.main-controls');
-            if (edgeSwipeSide === 'left') {
-                sidebar.classList.add('open');
-                sidebar.classList.remove('closed');
-                if (mainControls) mainControls.classList.add('drawer-open');
-            } else if (edgeSwipeSide === 'right') {
-                chatPanel.classList.add('mobile-expanded');
-                if (mainControls) mainControls.classList.add('drawer-open');
+            const deltaX = edgeSwipeLastX - edgeSwipeStartX;
+            const deltaY = edgeSwipeLastY - edgeSwipeStartY;
+            const isHorizontal = Math.abs(deltaX) > Math.abs(deltaY);
+            if (isHorizontal && edgeSwipeSide === 'left' && deltaX >= EDGE_SWIPE_MIN_DIST && !isSidebarOpen()) {
+                toggleSidebar();
+            } else if (isHorizontal && edgeSwipeSide === 'right' && deltaX <= -EDGE_SWIPE_MIN_DIST && !isChatOpen() && currentChannel) {
+                expandMobileChat();
             }
             edgeSwipeActive = false;
             edgeSwipeSide = null;
@@ -2386,94 +2439,15 @@ initResizeHandles();
 
 // 频道名拖拽手柄已下线，由上方 mobileShareHud 统一接管共享舞台与悬浮 HUD 显隐
 
-// ====== 全屏模式自动隐藏 UI ======
-// 当侧边栏和聊天面板都收起时，1秒无触碰后自动隐藏顶部手柄和底部控制栏
-(function initAutoHideUI() {
-    const mainContent = document.querySelector('.main-content');
+// 旧版全屏 1s 自动隐藏 UI（initAutoHideUI）已下线：
+// 避免其内联 controls.style.pointerEvents = 'none' 覆盖 CSS 并导致横屏/Duo 底部按钮失效。
+// 共享画面下的悬浮 HUD 淡入/淡出由 mobileShareHud 统一管理。
+(function ensureControlsInteractive() {
     const controls = document.querySelector('.main-controls');
-    const dragHandle = document.getElementById('headerDragHandle');
-    if (!mainContent || !controls || !dragHandle) return;
-    
-    let hideTimer = null;
-    let isHidden = false;
-    const HIDE_DELAY = 1000; // 1秒
-    
-    function isFullScreenMode() {
-        const sidebar = document.querySelector('.sidebar-left');
-        const chatPanel = document.getElementById('chatPanel');
-        if (!sidebar || !chatPanel) return false;
-        
-        const sidebarStyle = getComputedStyle(sidebar);
-        const sidebarClosed = sidebar.classList.contains('closed') 
-            || sidebar.offsetWidth <= 1 
-            || (sidebarStyle.opacity === '0' && sidebarStyle.pointerEvents === 'none');
-        
-        const isPortraitMobile = window.innerWidth <= 768 
-            && !matchMedia('(orientation: landscape)').matches;
-        
-        // 竖屏移动端不启用自动隐藏
-        if (isPortraitMobile) return false;
-        
-        // BUGFIX: M16 横屏移动端由 initControlsAutoHide 单独管理（class 方式 3s 下沉），
-        // 本逻辑用 inline style 控制同一元素会与之冲突（opacity 互相覆盖、恢复需多次点击）。
-        // 横屏移动端直接跳过，桌面/平板全屏模式仍由本逻辑管理。
-        if (window.innerWidth <= 1024 && matchMedia('(orientation: landscape)').matches) return false;
-        
-        // 桌面端/横屏移动端：侧边栏和聊天面板都需要收起
-        const chatStyle = getComputedStyle(chatPanel);
-        const chatHidden = chatPanel.classList.contains('hidden') 
-            || chatPanel.offsetWidth <= 1 
-            || (chatStyle.opacity === '0' && chatStyle.pointerEvents === 'none');
-        return sidebarClosed && chatHidden;
+    if (controls) {
+        controls.style.opacity = '';
+        controls.style.pointerEvents = '';
     }
-    
-    function showUI() {
-        if (!isHidden) return;
-        controls.style.opacity = '1';
-        controls.style.pointerEvents = 'auto';
-        dragHandle.style.opacity = '1';
-        dragHandle.style.pointerEvents = 'auto';
-        isHidden = false;
-    }
-    
-    function hideUI() {
-        if (!isFullScreenMode()) return;
-        if (isHidden) return;
-        controls.style.opacity = '0';
-        controls.style.pointerEvents = 'none';
-        dragHandle.style.opacity = '0';
-        dragHandle.style.pointerEvents = 'none';
-        isHidden = true;
-    }
-    
-    function resetHideTimer() {
-        showUI();
-        clearTimeout(hideTimer);
-        if (isFullScreenMode()) {
-            hideTimer = setTimeout(hideUI, HIDE_DELAY);
-        }
-    }
-    
-    // 监听触碰和鼠标活动（绑定到document，覆盖整个页面）
-    document.addEventListener('touchstart', resetHideTimer, { passive: true });
-    document.addEventListener('touchmove', resetHideTimer, { passive: true });
-    document.addEventListener('mousemove', resetHideTimer, { passive: true });
-    document.addEventListener('click', resetHideTimer, { passive: true });
-    
-    // 监听侧边栏和聊天面板状态变化
-    const observer = new MutationObserver(() => {
-        if (!isFullScreenMode()) {
-            clearTimeout(hideTimer);
-            showUI();
-        } else {
-            resetHideTimer();
-        }
-    });
-    
-    const sidebar = document.querySelector('.sidebar-left');
-    const chatPanel = document.getElementById('chatPanel');
-    if (sidebar) observer.observe(sidebar, { attributes: true, attributeFilter: ['class', 'style'] });
-    if (chatPanel) observer.observe(chatPanel, { attributes: true, attributeFilter: ['class', 'style'] });
 })();
 
 // 面板直接滑动缩放（在侧边栏/聊天面板上滑动）
@@ -2629,10 +2603,11 @@ initPanelSwipeResize();
 function toggleSidebar() {
     sidebarOpen = !sidebarOpen;
     const isMobile = window.innerWidth <= 768;
+    const isDrawerMode = isDrawerLandscape();
     // BUGFIX: M21 抽屉状态同步到控制栏（v2.10）
     const mainControls = document.querySelector('.main-controls');
     
-    if (isMobile) {
+    if (isMobile && !isDrawerMode) {
         if (sidebarOpen) {
             sidebar.classList.add('open');
             sidebar.classList.remove('closed');
@@ -2646,14 +2621,19 @@ function toggleSidebar() {
         if (sidebarOpen) {
             sidebar.classList.remove('closed');
             sidebar.classList.add('open');
+            // 窄横屏（Duo 外屏横 594×368 等，非双屏分段）：开左侧栏时自动收起右聊天抽屉避免互撞
+            const segMode = document.documentElement.dataset.segments || 'single';
+            if (isDrawerMode && window.innerWidth < 760 && segMode === 'single' && chatPanel.classList.contains('mobile-expanded')) {
+                collapseMobileChat();
+            }
+            if (typeof window.__closeMoreMenu === 'function') window.__closeMoreMenu();
         } else {
             sidebar.classList.remove('open');
             sidebar.classList.add('closed');
         }
+        sidebarOverlay.classList.remove('active');
     }
     // 横屏抽屉模式：同步控制栏显隐状态
-    const isDrawerMode = window.innerWidth <= 1024
-        && window.matchMedia('(orientation: landscape)').matches;
     if (isDrawerMode && mainControls) {
         if (sidebarOpen) {
             mainControls.classList.add('drawer-open');
@@ -2665,26 +2645,27 @@ function toggleSidebar() {
 }
 
 function closeSidebar() {
-    const isMobile = window.innerWidth <= 768;
-    if (isMobile && sidebarOpen) {
+    if (isDrawerOrMobile() && (sidebarOpen || sidebar.classList.contains('open'))) {
         sidebarOpen = false;
         sidebar.classList.remove('open');
         sidebar.classList.add('closed');
         sidebarOverlay.classList.remove('active');
+        const mainControls = document.querySelector('.main-controls');
+        if (mainControls && !chatPanel.classList.contains('mobile-expanded')) {
+            mainControls.classList.remove('drawer-open');
+        }
+        updateLandscapePanels();
     }
 }
 
 // BUGFIX: 横屏时侧边栏和聊天栏都完全隐藏则隐藏占位按钮区
 function updateLandscapePanels() {
-    const isMobile = window.innerWidth <= 768;
     const isLandscape = window.matchMedia('(orientation: landscape)').matches;
-    if (!isMobile || !isLandscape) {
+    if (!isDrawerOrMobile() || !isLandscape) {
         room.classList.remove('panels-hidden');
         return;
     }
-    // BUGFIX: M20 抽屉模式（v2.9）— 用 class 判断，不再依赖 offsetWidth
-    // （fixed 抽屉的 offsetWidth 恒为面板宽度，宽度为 0 的判断不再成立）
-    const isDrawerMode = window.innerWidth <= 1024 && isLandscape;
+    const isDrawerMode = isDrawerLandscape();
     let sidebarHidden, chatHidden;
     if (isDrawerMode) {
         sidebarHidden = !sidebar.classList.contains('open') || sidebar.classList.contains('closed');
@@ -2745,8 +2726,7 @@ function login() {
         socket.emit('join-by-invite', inviteToken);
     }
     
-    const isMobile = window.innerWidth <= 768;
-    if (isMobile) {
+    if (isDrawerOrMobile()) {
         sidebarOpen = false;
         sidebar.classList.add('closed');
         sidebar.classList.remove('open');
@@ -2797,8 +2777,7 @@ function logout() {
     // BUGFIX: B6 清除 localStorage 缓存的用户名，防止刷新页面后自动登录绕过 lobby
     saveState('username', '');
     
-    const isMobile = window.innerWidth <= 768;
-    if (isMobile) {
+    if (isDrawerOrMobile()) {
         sidebarOpen = false;
         sidebar.classList.add('closed');
         sidebar.classList.remove('open');
@@ -2922,8 +2901,7 @@ function updateChannelList() {
             if (!currentChannel || currentChannel.id !== channel.id) {
                 joinChannel(channel);
             }
-            const isMobile = window.innerWidth <= 768;
-            if (isMobile) {
+            if (isDrawerOrMobile()) {
                 closeSidebar();
             }
         });
@@ -5152,8 +5130,7 @@ window.addEventListener('orientationchange', () => {
     setTimeout(updateOrientationBtnIcon, 200);
 });
 window.addEventListener('resize', () => {
-    const isMobile = window.innerWidth <= 768;
-    if (isMobile) updateOrientationBtnIcon();
+    if (isDrawerOrMobile()) updateOrientationBtnIcon();
     // M44: 旋转时同步全屏聊天页状态（v2.39）
     if (chatPanel && chatPanel.classList.contains('mobile-expanded')) {
         // M47: 竖屏判断改用宽高比（v2.42）
