@@ -8,7 +8,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="语音频道">
     <title>语音频道</title>
-    <link rel="stylesheet" href="style.css?v=2dbe57fd">
+    <link rel="stylesheet" href="style.css?v=4bf83607">
 </head>
 <body>
     <div id="lobby" class="lobby">
@@ -328,8 +328,8 @@
                     </svg>
                 </button>
                 <span class="chat-title">聊天</span>
-                <span class="chat-sheet-hint" id="chatSheetHint">上滑查看更多</span>
-                <!-- M44: 移动端全屏聊天页成员入口（v2.39）— 仿飞书 -->
+                <span class="chat-sheet-hint hidden" id="chatSheetHint"></span>
+                <!-- M44: 移动端/横屏抽屉统一成员入口 -->
                 <button id="mobileMembersBtn" class="chat-toggle-btn mobile-members-btn hidden" title="频道成员">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
@@ -368,6 +368,13 @@
                 <div class="chat-empty">开始聊天吧...</div>
             </div>
             <div class="chat-input-area">
+                <button id="chatNewMsgBtn" class="chat-new-msg-btn hidden" type="button" title="回到底部查看新消息">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" aria-hidden="true">
+                        <polyline points="6 9 12 15 18 9"></polyline>
+                    </svg>
+                    <span id="chatNewMsgText">有新消息</span>
+                </button>
+                <div class="chat-scheduled-bar hidden" id="chatScheduledBar"></div>
                 <div class="chat-preview-area hidden" id="chatPreviewArea"></div>
                 <!-- M43: 输入框工具栏（v2.38）— 仿飞书输入框 -->
                 <!-- M45: 顺序对齐飞书默认输入栏（表情→@→图片→格式→清空→定时→展开），图片按钮并入按钮行（v2.40） -->
@@ -400,7 +407,7 @@
                             <line x1="12" y1="4" x2="12" y2="20"></line>
                         </svg>
                     </button>
-                    <button id="toolbarClearBtn" class="chat-toolbar-btn" title="清空输入">
+                    <button id="toolbarClearBtn" class="chat-toolbar-btn" title="清空输入" style="display: none;">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <polyline points="3 6 5 6 21 6"></polyline>
                             <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
@@ -441,7 +448,7 @@
                     </div>
                 </div>
                 <textarea id="chatInput" placeholder="输入消息..." class="chat-input" rows="1"></textarea>
-                <button id="chatSendBtn" class="chat-send-btn" title="发送">
+                <button id="chatSendBtn" class="chat-send-btn is-empty" title="发送">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <line x1="22" y1="2" x2="11" y2="13"></line>
                         <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
@@ -622,8 +629,8 @@
         </div>
     </div>
     <script src="/socket.io/socket.io.js"></script>
-    <script src="app.js?v=f710c67f"></script>
+    <script src="app.js?v=505a6529"></script>
     <!-- M30: 版本角标 — 方便确认手机加载的版本（排查缓存问题） -->
-    <div id="appVersionTag" style="position:fixed;right:calc(env(safe-area-inset-right, 0px) + 8px);bottom:calc(env(safe-area-inset-bottom, 0px) + 100px);font-size:10px;color:rgba(255,255,255,0.4);background:rgba(0,0,0,0.35);padding:2px 7px;border-radius:4px;z-index:400;pointer-events:none;font-family:monospace;">v3.0.5</div>
+    <div id="appVersionTag" style="position:fixed;right:calc(env(safe-area-inset-right, 0px) + 8px);bottom:calc(env(safe-area-inset-bottom, 0px) + 100px);font-size:10px;color:rgba(255,255,255,0.4);background:rgba(0,0,0,0.35);padding:2px 7px;border-radius:4px;z-index:400;pointer-events:none;font-family:monospace;">v3.1.0</div>
 </body>
 </html>
