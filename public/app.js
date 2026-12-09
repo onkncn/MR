@@ -642,7 +642,7 @@ function isSoftKeyboardLikelyOpen(vvObj) {
 
 function clearChatPanelInlineGeometry() {
     if (!chatPanel) return;
-    ['width', 'min-width', 'max-width', 'left', 'right', 'height', 'min-height', 'max-height', 'top', 'bottom', 'z-index'].forEach((prop) => {
+    ['width', 'min-width', 'max-width', 'left', 'right', 'height', 'min-height', 'max-height', 'top', 'bottom', 'z-index', 'transform', '--kb-offset-x', '--kb-offset-y'].forEach((prop) => {
         chatPanel.style.removeProperty(prop);
     });
 }
@@ -973,8 +973,10 @@ function collapseMobileChat() {
     chatPanel.classList.remove('kb-portrait-lock');
     room.classList.remove('duo-portrait-chat-split');
     if (chatFullscreenToggleBtn) chatFullscreenToggleBtn.classList.add('hidden');
-    // M47 + v3.3.1: 收起时彻底清理键盘避让与宽/位残留内联样式
+    // M47 + v3.3.2: 收起时彻底清理键盘避让、GPU 偏移、滚动锁与 rAF 循环
     clearChatPanelInlineGeometry();
+    unlockBodyScroll();
+    stopKbCompensateLoop();
     // M50: 收起面板时关闭键盘（v2.45）— 防止面板收起但键盘残留，
     // 主界面 + 键盘状态露出共享视频/主内容区
     const activeEl = document.activeElement;
@@ -1032,48 +1034,76 @@ function scheduleShowMainContent() {
 // 所以：面板 top = vv.offsetTop 补偿（抵消滚动偏移）+ rAF 每帧同步（消除事件间隙），
 // 不再用 scrollTo（它和补偿打架，正是 M64/M66 失败的根源）。
 function lockBodyScroll() {
+    document.documentElement.classList.add('chat-kb-open');
     document.documentElement.style.overflow = 'hidden';
     document.body.style.overflow = 'hidden';
 }
 function unlockBodyScroll() {
+    document.documentElement.classList.remove('chat-kb-open');
     document.documentElement.style.overflow = '';
     document.body.style.overflow = '';
 }
 
-// M66: rAF 持续补偿循环 — 消除 iOS 键盘滚动 offsetTop 变化的事件间隙。
-// vv scroll/resize 事件触发有延迟，间隙期间面板 top 未跟上 offsetTop 就会瞬移。
-// rAF 每帧同步，视觉恒 0（面板视觉位置 = layoutTop − offsetTop = 0 恒成立）。
+// v3.3.2: 零布局抖动的 GPU 视口贴合 — 竖屏键盘锁定态下保持 top:0/left:0 不动，
+// 仅用 CSS 变量驱动 translate3d(--kb-offset-x, --kb-offset-y, 0) 跟随 visualViewport，
+// 让顶栏「聊天」稳稳钉在屏幕最上方而不随页面滚动或 layout 抖动。
+function syncKbPanelGeometryFast(vvObj) {
+    if (!chatPanel || !chatPanel.classList.contains('mobile-expanded') || window.innerWidth > 1024) return;
+    const vv = vvObj || window.visualViewport;
+    if (!vv) return;
+    const vvTop = Math.max(0, Math.round(vv.offsetTop || 0));
+    const vvLeft = Math.max(0, Math.round(vv.offsetLeft || 0));
+    const wantH = Math.round(vv.height) + 'px';
+
+    if (chatPanel.classList.contains('kb-portrait-lock')) {
+        const wantW = Math.round(vv.width || window.innerWidth) + 'px';
+        const wantOx = vvLeft + 'px';
+        const wantOy = vvTop + 'px';
+        if (chatPanel.style.getPropertyValue('top') !== '0px') {
+            chatPanel.style.setProperty('top', '0px', 'important');
+            chatPanel.style.setProperty('bottom', 'auto', 'important');
+        }
+        if (chatPanel.style.getPropertyValue('left') !== '0px') {
+            chatPanel.style.setProperty('left', '0px', 'important');
+            chatPanel.style.setProperty('right', 'auto', 'important');
+        }
+        if (chatPanel.style.getPropertyValue('--kb-offset-x') !== wantOx) {
+            chatPanel.style.setProperty('--kb-offset-x', wantOx);
+        }
+        if (chatPanel.style.getPropertyValue('--kb-offset-y') !== wantOy) {
+            chatPanel.style.setProperty('--kb-offset-y', wantOy);
+        }
+        if (chatPanel.style.getPropertyValue('width') !== wantW) {
+            chatPanel.style.setProperty('width', wantW, 'important');
+            chatPanel.style.setProperty('min-width', wantW, 'important');
+            chatPanel.style.setProperty('max-width', wantW, 'important');
+        }
+        if (chatPanel.style.getPropertyValue('height') !== wantH) {
+            chatPanel.style.setProperty('height', wantH, 'important');
+            chatPanel.style.setProperty('min-height', wantH, 'important');
+            chatPanel.style.setProperty('max-height', wantH, 'important');
+        }
+    } else {
+        const wantTop = vvTop + 'px';
+        if (chatPanel.style.getPropertyValue('top') !== wantTop) {
+            chatPanel.style.setProperty('top', wantTop, 'important');
+            chatPanel.style.setProperty('bottom', 'auto', 'important');
+        }
+        if (chatPanel.style.getPropertyValue('height') !== wantH) {
+            chatPanel.style.setProperty('height', wantH, 'important');
+            chatPanel.style.setProperty('min-height', wantH, 'important');
+            chatPanel.style.setProperty('max-height', wantH, 'important');
+        }
+    }
+}
+
+// M66 + v3.3.2: rAF 持续补偿循环 — 每帧以 GPU translate3d 同步 visualViewport 偏移，消除事件间隙
 let kbCompensateRAF = null;
 function startKbCompensateLoop() {
     if (kbCompensateRAF) return;
     const tick = () => {
         if (chatPanel && chatPanel.classList.contains('mobile-expanded') && window.innerWidth <= 1024) {
-            const vv = window.visualViewport;
-            const vvTop = (vv && vv.offsetTop) || 0;
-            const wantTop = Math.round(vvTop) + 'px';
-            if (chatPanel.style.getPropertyValue('top') !== wantTop) {
-                chatPanel.style.setProperty('top', wantTop, 'important');
-            }
-            if (chatPanel.classList.contains('kb-portrait-lock') && vv) {
-                const wantW = Math.round(vv.width || window.innerWidth) + 'px';
-                const wantH = Math.round(vv.height) + 'px';
-                const wantL = Math.round(vv.offsetLeft || 0) + 'px';
-                if (chatPanel.style.getPropertyValue('width') !== wantW) {
-                    chatPanel.style.setProperty('width', wantW, 'important');
-                    chatPanel.style.setProperty('min-width', wantW, 'important');
-                    chatPanel.style.setProperty('max-width', wantW, 'important');
-                }
-                if (chatPanel.style.getPropertyValue('left') !== wantL) {
-                    chatPanel.style.setProperty('left', wantL, 'important');
-                    chatPanel.style.setProperty('right', 'auto', 'important');
-                }
-                if (chatPanel.style.getPropertyValue('height') !== wantH) {
-                    chatPanel.style.setProperty('height', wantH, 'important');
-                    chatPanel.style.setProperty('min-height', wantH, 'important');
-                    chatPanel.style.setProperty('max-height', wantH, 'important');
-                    chatPanel.style.setProperty('bottom', 'auto', 'important');
-                }
-            }
+            syncKbPanelGeometryFast(window.visualViewport);
             kbCompensateRAF = requestAnimationFrame(tick);
         } else {
             kbCompensateRAF = null; // 面板收起/非移动端 → 停止循环
@@ -1084,6 +1114,59 @@ function startKbCompensateLoop() {
 function stopKbCompensateLoop() {
     if (kbCompensateRAF) { cancelAnimationFrame(kbCompensateRAF); kbCompensateRAF = null; }
 }
+
+// v3.3.2: 竖屏键盘锁定态防 iOS Safari 顶栏漂移与越界回弹（仅允许消息区内部合法滚动，严禁拖拽整页移动顶栏）
+(function initChatKbTouchGuard() {
+    let touchStartY = 0;
+    document.addEventListener('touchstart', (e) => {
+        if (!chatPanel || !chatPanel.classList.contains('kb-portrait-lock')) return;
+        if (e.touches && e.touches.length === 1) {
+            touchStartY = e.touches[0].clientY;
+        }
+    }, { passive: true });
+
+    document.addEventListener('touchmove', (e) => {
+        if (!chatPanel || !chatPanel.classList.contains('kb-portrait-lock')) return;
+        if (!e.touches || e.touches.length !== 1) return;
+        const target = e.target;
+        if (!target || !target.closest) return;
+
+        // 表情面板 / @提及候选 / 多行溢出输入框 允许自身内部滚动
+        const innerScroll = target.closest('.chat-emoji-panel, .mention-popup');
+        if (innerScroll && innerScroll.scrollHeight > innerScroll.clientHeight + 1) return;
+        const inputEl = target.closest('#chatInput');
+        if (inputEl && inputEl.scrollHeight > inputEl.clientHeight + 1) return;
+
+        // 顶栏「聊天」与输入栏严禁触发页面/视口拖动
+        if (target.closest('.chat-header') || target.closest('.chat-input-area')) {
+            e.preventDefault();
+            return;
+        }
+
+        // 消息区：仅在内容可滚动且未越过顶/底边界时放行，阻止 iOS Safari 把越界手势传导给 visualViewport
+        const msgBox = target.closest('#chatMessages');
+        if (msgBox) {
+            const maxScroll = msgBox.scrollHeight - msgBox.clientHeight;
+            if (maxScroll <= 1) {
+                e.preventDefault();
+                return;
+            }
+            const curY = e.touches[0].clientY;
+            const dy = curY - touchStartY;
+            const atTop = msgBox.scrollTop <= 0 && dy > 0;
+            const atBottom = msgBox.scrollTop >= (maxScroll - 1) && dy < 0;
+            if (atTop || atBottom) {
+                e.preventDefault();
+            }
+            return;
+        }
+
+        // 面板内其余区域一律禁止带动页面滚动
+        if (target.closest('#chatPanel')) {
+            e.preventDefault();
+        }
+    }, { passive: false });
+})();
 
 // M69: 点开键盘/聚焦输入框时默认把聊天记录翻到底部（v2.64）
 // 立即滚一次 + 键盘弹出动画结束后（400ms）再滚一次：动画会改变消息区高度，
@@ -1160,22 +1243,7 @@ function syncChatKeyboardViewport() {
         const kbOpen = isSoftKeyboardLikelyOpen(vvObj);
         const lockPortraitWidth = portrait && (kbOpen || chatPanel.classList.contains('mobile-fullscreen'));
         chatPanel.classList.toggle('kb-portrait-lock', lockPortraitWidth);
-        const hPx = Math.round(vvObj.height) + 'px';
-        const topPx = Math.round(vvObj.offsetTop || 0) + 'px';
-        chatPanel.style.setProperty('height', hPx, 'important');
-        chatPanel.style.setProperty('min-height', hPx, 'important');
-        chatPanel.style.setProperty('max-height', hPx, 'important');
-        chatPanel.style.setProperty('top', topPx, 'important');
-        chatPanel.style.setProperty('bottom', 'auto', 'important');
-        if (lockPortraitWidth) {
-            const wPx = Math.round(vvObj.width || window.innerWidth) + 'px';
-            const leftPx = Math.round(vvObj.offsetLeft || 0) + 'px';
-            chatPanel.style.setProperty('width', wPx, 'important');
-            chatPanel.style.setProperty('min-width', wPx, 'important');
-            chatPanel.style.setProperty('max-width', wPx, 'important');
-            chatPanel.style.setProperty('left', leftPx, 'important');
-            chatPanel.style.setProperty('right', 'auto', 'important');
-        }
+        syncKbPanelGeometryFast(vvObj);
         chatPanel.style.setProperty('z-index', '520', 'important');
         lockBodyScroll();
         if (portrait) hideMainContentOnKb();
@@ -1221,10 +1289,14 @@ function ensureChatPanelFullscreen() {
 }
 if (window.visualViewport) {
     window.visualViewport.addEventListener('resize', syncChatKeyboardViewport);
-    // M64: 监听 vv scroll（v2.59）— iOS 键盘弹出/收起时浏览器滚动 visual viewport
-    // （offsetTop 变化），只监听 resize 不够，scroll 事件实时同步面板 top 补偿
-    window.visualViewport.addEventListener('scroll', syncChatKeyboardViewport);
+    // M64 + v3.3.2: vv scroll 仅做轻量 GPU translate3d 同步，避免每帧触发全量 layout 重算
+    window.visualViewport.addEventListener('scroll', () => syncKbPanelGeometryFast(window.visualViewport));
 }
+window.addEventListener('scroll', () => {
+    if (chatPanel && chatPanel.classList.contains('kb-portrait-lock')) {
+        syncKbPanelGeometryFast(window.visualViewport);
+    }
+}, { passive: true });
 ['focusin', 'focusout'].forEach(ev => document.addEventListener(ev, syncChatKeyboardViewport));
 // M50: 独立绑定 ensure（v2.45）— 即使 visualViewport 不存在（老 WebView），
 // 输入框聚焦/窗口变化时也强制竖屏展开态面板全屏，防止键盘弹出露出共享视频
