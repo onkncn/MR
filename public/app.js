@@ -837,11 +837,63 @@ toggleChatExpandBtn.addEventListener('click', (e) => {
     room.classList.add('chat-only');
     toggleChatExpandBtn.classList.add('active');
 });
-chatCollapseBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
+// v3.5.3: iOS Safari 真机键盘弹出期防吞 click 通用瞬时轻点绑定器
+// 根因：iOS 软键盘弹出时轻点外部按钮，touchend 后系统先触发 blur/focusout 与视口变动，
+// 极易吞掉延迟到达的合成 click；在未拖拽（<14px）的 touchend 内同步执行并 preventDefault 去重，
+// 既属于受信任用户手势（100% 允许 focus() 唤起键盘），又彻底杜绝真机首点失效。
+function bindInstantTap(el, handler, options = {}) {
+    if (!el) return;
+    let sx = 0;
+    let sy = 0;
+    let moved = false;
+    let touchActive = false;
+    let lastTouchTapAt = 0;
+
+    el.addEventListener('touchstart', (e) => {
+        if (!e.touches || !e.touches[0]) return;
+        sx = e.touches[0].clientX;
+        sy = e.touches[0].clientY;
+        moved = false;
+        touchActive = true;
+        if (typeof options.onTouchStart === 'function') options.onTouchStart(e);
+    }, { passive: true });
+
+    el.addEventListener('touchmove', (e) => {
+        if (!touchActive || !e.touches || !e.touches[0]) return;
+        if (Math.hypot(e.touches[0].clientX - sx, e.touches[0].clientY - sy) > 14) {
+            moved = true;
+        }
+    }, { passive: true });
+
+    el.addEventListener('touchcancel', () => {
+        touchActive = false;
+        moved = false;
+    }, { passive: true });
+
+    el.addEventListener('touchend', (e) => {
+        if (!touchActive) return;
+        touchActive = false;
+        if (moved) return;
+        e.preventDefault();
+        e.stopPropagation();
+        lastTouchTapAt = Date.now();
+        handler(e);
+    }, { passive: false });
+
+    el.addEventListener('click', (e) => {
+        if (Date.now() - lastTouchTapAt < 500) {
+            e.stopPropagation();
+            return;
+        }
+        e.stopPropagation();
+        handler(e);
+    });
+}
+
+bindInstantTap(chatCollapseBtn, () => {
     room.classList.remove('chat-only');
     toggleChatExpandBtn.classList.remove('active');
-    // 移动端 bottom sheet：点击返回按钮收起聊天面板
+    // 移动端 bottom sheet / 全屏聊天：点击返回按钮立即收起聊天面板
     if (chatPanel.classList.contains('mobile-expanded')) {
         collapseMobileChat();
     }
@@ -908,12 +960,11 @@ function syncDuoPortraitChatMode() {
 }
 
 if (chatFullscreenToggleBtn) {
-    chatFullscreenToggleBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
+    bindInstantTap(chatFullscreenToggleBtn, () => {
         if (!isDuoInnerPortrait() || !chatPanel.classList.contains('mobile-expanded')) return;
         const isCurrentlyFull = chatPanel.classList.contains('mobile-fullscreen');
         if (isCurrentlyFull) {
-            // v3.5.2: 无论因手动全屏、弹键盘还是开表情进入全屏，点「缩小」均立即退回上下分屏
+            // v3.5.2 + v3.5.3: 无论因手动全屏、弹键盘还是开表情进入全屏，点「缩小」均立即退回上下分屏
             duoChatUserFullscreen = false;
             lastManualShrinkAt = Date.now();
             wxTransitionUntil = 0;
@@ -1020,12 +1071,16 @@ function collapseMobileChat() {
     if (!chatPanel.classList.contains('mobile-expanded')) return;
     duoChatUserFullscreen = false;
     lastChatKbActiveAt = 0;
+    lastManualShrinkAt = Date.now();
     wxTransitionUntil = 0;
     clearTimeout(wxTransitionTimer);
+    clearTimeout(wxBehindKbTimer);
     chatInputMode = 'idle';
     if (typeof closeChatPanels === 'function') closeChatPanels();
     if (typeof updateEmojiToggleIcon === 'function') updateEmojiToggleIcon(false);
     document.documentElement.style.setProperty('--wx-dock-h', 'env(safe-area-inset-bottom, 0px)');
+    stopKbCompensateLoop();
+    unlockBodyScroll();
     chatPanel.classList.remove('mobile-expanded');
     chatPanel.classList.remove('mobile-fullscreen');
     chatPanel.classList.remove('kb-portrait-lock');
@@ -2341,16 +2396,13 @@ function renderScheduledBar() {
     chatScheduledBar.classList.remove('hidden');
 }
 
-// 微信连发手感：键盘态点击发送不抢占输入框焦点，避免 iOS 软键盘意外收起
-['pointerdown', 'mousedown'].forEach((ev) => {
-    chatSendBtn.addEventListener(ev, (e) => {
-        if (document.activeElement === chatInput) {
-            e.preventDefault();
-        }
-    });
+// 微信连发手感：键盘态点击发送不抢占输入框焦点，touchend 瞬时发送防 iOS 首点被吞
+chatSendBtn.addEventListener('mousedown', (e) => {
+    if (document.activeElement === chatInput) {
+        e.preventDefault();
+    }
 });
-chatSendBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
+bindInstantTap(chatSendBtn, () => {
     sendChatMessage();
 });
 chatInput.addEventListener('keydown', (e) => {
@@ -2798,16 +2850,12 @@ function buildEmojiPanel() {
 buildEmojiPanel();
 
 // 微信同款「笑脸 ⇄ 键盘」双态切换：
-// mousedown 拦截默认失焦（不影响 iOS click 触发），在 click 内同步完成 0px 跳动切换
+// touchstart 瞬间即锁高底部槽位，touchend 同步完成切换（免疫 iOS 键盘弹出态首点吞 click）
 toolbarEmojiBtn.addEventListener('mousedown', (e) => {
     e.preventDefault();
     saveChatCursor();
 });
-toolbarEmojiBtn.addEventListener('pointerdown', () => {
-    saveChatCursor();
-});
-toolbarEmojiBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
+bindInstantTap(toolbarEmojiBtn, () => {
     const isCurrentlyEmoji = (chatInputMode === 'emoji' && !chatEmojiPanel.classList.contains('hidden'));
     if (isCurrentlyEmoji) {
         if (window.innerWidth <= 1024) {
@@ -2818,23 +2866,33 @@ toolbarEmojiBtn.addEventListener('click', (e) => {
     } else {
         setChatInputMode('emoji');
     }
+}, {
+    onTouchStart: () => {
+        saveChatCursor();
+        if (window.innerWidth <= 1024 && (chatInputMode === 'keyboard' || chatInputMode === 'emoji' || chatInputMode === 'more' || isSoftKeyboardLikelyOpen())) {
+            armWxDockTransition(520);
+        }
+    }
 });
 
-// 微信同款「⊕ 更多九宫格」按钮（与键盘、表情严格共享统一底部槽位，0px 跳动）
+// 微信同款「⊕ 更多九宫格」按钮（touchstart 锁槽位 + touchend 瞬时触发，与键盘、表情 0px 跳动切换）
 if (wxMoreBtn) {
     wxMoreBtn.addEventListener('mousedown', (e) => {
         e.preventDefault();
         saveChatCursor();
     });
-    wxMoreBtn.addEventListener('pointerdown', () => {
-        saveChatCursor();
-    });
-    wxMoreBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
+    bindInstantTap(wxMoreBtn, () => {
         if (chatInputMode === 'more') {
             setChatInputMode('keyboard', { focusInput: true });
         } else {
             setChatInputMode('more');
+        }
+    }, {
+        onTouchStart: () => {
+            saveChatCursor();
+            if (window.innerWidth <= 1024 && (chatInputMode === 'keyboard' || chatInputMode === 'emoji' || chatInputMode === 'more' || isSoftKeyboardLikelyOpen())) {
+                armWxDockTransition(520);
+            }
         }
     });
 }
@@ -3101,18 +3159,35 @@ document.addEventListener('click', (e) => {
         }
     });
 
-    // 3. 拦截顶栏/输入栏非滚动区的 touchmove，杜绝 iOS Safari 整页漂移把顶栏顶出屏幕
+    // 3. 拦截顶栏/输入栏空白处的明显拖拽（>10px），严禁拦截任何按钮的微颤轻点（防止 iOS 取消 click）
+    let chromeStartX = 0;
+    let chromeStartY = 0;
+    const onChromeTouchStart = (e) => {
+        if (!e.touches || !e.touches[0]) return;
+        chromeStartX = e.touches[0].clientX;
+        chromeStartY = e.touches[0].clientY;
+    };
     const blockChromeViewportDrift = (e) => {
         if (window.innerWidth > 1024 || !chatPanel.classList.contains('mobile-expanded')) return;
-        if (e.target.closest('#chatInput, .wx-emoji-scroll, .chat-toolbar, .chat-at-panel, .chat-schedule-panel, .chat-preview-area')) {
+        if (e.target.closest('button, a, input, textarea, [role="button"], #chatInput, .wx-emoji-scroll, .chat-toolbar, .chat-at-panel, .chat-schedule-panel, .chat-preview-area')) {
             return;
+        }
+        if (e.touches && e.touches[0]) {
+            const dist = Math.hypot(e.touches[0].clientX - chromeStartX, e.touches[0].clientY - chromeStartY);
+            if (dist < 10) return;
         }
         e.preventDefault();
     };
     const headerEl = chatPanel.querySelector('.chat-header');
     const inputAreaEl = chatPanel.querySelector('.chat-input-area');
-    if (headerEl) headerEl.addEventListener('touchmove', blockChromeViewportDrift, { passive: false });
-    if (inputAreaEl) inputAreaEl.addEventListener('touchmove', blockChromeViewportDrift, { passive: false });
+    if (headerEl) {
+        headerEl.addEventListener('touchstart', onChromeTouchStart, { passive: true });
+        headerEl.addEventListener('touchmove', blockChromeViewportDrift, { passive: false });
+    }
+    if (inputAreaEl) {
+        inputAreaEl.addEventListener('touchstart', onChromeTouchStart, { passive: true });
+        inputAreaEl.addEventListener('touchmove', blockChromeViewportDrift, { passive: false });
+    }
 })();
 
 // 初始化发送按钮状态
