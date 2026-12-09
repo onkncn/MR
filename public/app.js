@@ -350,9 +350,32 @@ const CHAT_EMOJIS = [
     '✨','🎵','☕','🍺','🚀','✅','❌','💤'
 ];
 const RECENT_EMOJIS_KEY = 'mr_recent_emojis_v1';
+const WX_KB_HEIGHT_KEY = 'mr_wx_kb_height_v2';
 let chatInputMode = 'idle'; // 'idle' | 'keyboard' | 'emoji' | 'more' | 'panel'
 let savedChatSelection = { start: 0, end: 0 };
-let lastKnownKeyboardHeight = 276;
+function getWxKbWidthBucket() {
+    const w = Math.round(window.innerWidth || 390);
+    return w >= 540 ? 'duo_inner' : (w >= 430 ? 'duo_outer_lg' : 'phone');
+}
+function loadPersistedKeyboardHeight() {
+    const fallback = (window.innerWidth || 390) >= 540 ? 316 : 292;
+    try {
+        const map = JSON.parse(localStorage.getItem(WX_KB_HEIGHT_KEY) || '{}');
+        const v = Number(map && map[getWxKbWidthBucket()]);
+        if (Number.isFinite(v) && v >= 220 && v <= 460) return Math.round(v);
+    } catch (e) {}
+    return fallback;
+}
+function persistKeyboardHeight(h) {
+    try {
+        const map = JSON.parse(localStorage.getItem(WX_KB_HEIGHT_KEY) || '{}');
+        map[getWxKbWidthBucket()] = Math.round(h);
+        localStorage.setItem(WX_KB_HEIGHT_KEY, JSON.stringify(map));
+    } catch (e) {}
+}
+let lastWxKbBucket = getWxKbWidthBucket();
+let lastKnownKeyboardHeight = loadPersistedKeyboardHeight();
+let stableFullViewportHeight = Math.round((window.visualViewport && window.visualViewport.height) || window.innerHeight || 867);
 let wxNearBottomAnchor = true;
 let wxTransitionUntil = 0;
 let wxTransitionTimer = null;
@@ -667,7 +690,7 @@ function isSoftKeyboardLikelyOpen(vvObj) {
 
 function clearChatPanelInlineGeometry() {
     if (!chatPanel) return;
-    ['width', 'min-width', 'max-width', 'left', 'right', 'height', 'min-height', 'max-height', 'top', 'bottom', 'z-index'].forEach((prop) => {
+    ['width', 'min-width', 'max-width', 'left', 'right', 'height', 'min-height', 'max-height', 'top', 'bottom', 'transform', 'z-index'].forEach((prop) => {
         chatPanel.style.removeProperty(prop);
     });
 }
@@ -1154,9 +1177,9 @@ function unlockBodyScroll() {
     document.body.style.overflow = '';
 }
 
-// v3.5.2: 统一底部槽位与面板几何同步 — 过渡期严格优先锁高 Math.max(targetH, kbOverlayH)，消除键盘半路帧塌陷
+// v3.5.4: 统一底部槽位与面板几何同步 — 锚定稳态全屏高度（免疫 Safari SVH/LVH 抖动）+ GPU translate3d 零重排偏移
 function getWxPanelTargetHeight() {
-    const h = window.innerHeight || 867;
+    const h = stableFullViewportHeight || window.innerHeight || 867;
     const w = window.innerWidth || 669;
     const isLand = !isTruePortrait() && w > h;
     if (isLand) {
@@ -1171,6 +1194,7 @@ function applyWxChatGeometry(vvObj, lockPortraitWidth) {
     if (!chatPanel || !vvObj) return;
     const innerH = window.innerHeight || Math.round(vvObj.height);
     const vvH = Math.round(vvObj.height);
+    const baseH = (stableFullViewportHeight && stableFullViewportHeight >= vvH) ? stableFullViewportHeight : innerH;
     const kbOverlayH = Math.max(0, innerH - vvH);
     const inTransition = Date.now() < wxTransitionUntil;
     const dockPanelMode = (chatInputMode === 'emoji' || chatInputMode === 'more' || chatInputMode === 'panel');
@@ -1180,18 +1204,17 @@ function applyWxChatGeometry(vvObj, lockPortraitWidth) {
     let lockTransition = false;
 
     if (dockPanelMode) {
-        // 表情 / ⊕ 更多 / 定时与格式面板：面板铺满全高，.wx-bottom-dock 严格锁齐实测键盘高度
-        panelH = innerH;
+        // 表情 / ⊕ 更多 / 定时与格式面板：面板锁定稳态全屏高度，槽位严格齐平键盘高度 → 0px 冗余位移
+        panelH = baseH;
         dockH = getWxPanelTargetHeight() + 'px';
         lockTransition = inTransition;
     } else if (chatInputMode === 'keyboard' || isSoftKeyboardLikelyOpen(vvObj)) {
         if (inTransition) {
-            // 关键修复（v3.5.2）：过渡期内即便 kbOverlayH 刚涨到 60px/120px 仍在键盘滑出半路，
-            // 也绝不缩小槽位！始终锁定在 Math.max(targetH, kbOverlayH)，实现真机 0px 跳动！
-            panelH = innerH;
-            dockH = Math.max(getWxPanelTargetHeight(), kbOverlayH) + 'px';
+            // 过渡期内无论 Safari SVH/LVH 或键盘半路帧如何变化，保持 panelH=baseH 且 dockH 不回落 → 0px 跳动
+            const lockedDock = Math.max(getWxPanelTargetHeight(), Math.max(0, baseH - vvH));
+            panelH = baseH;
+            dockH = lockedDock + 'px';
             lockTransition = true;
-            // 若真机键盘已完全盖住槽位，立即悄悄隐藏背后的过渡表情/⊕ 面板
             if (kbOverlayH >= getWxPanelTargetHeight() - 24) {
                 clearTimeout(wxBehindKbTimer);
                 if (chatEmojiPanel && !chatEmojiPanel.classList.contains('hidden')) {
@@ -1200,8 +1223,11 @@ function applyWxChatGeometry(vvObj, lockPortraitWidth) {
                 chatPanel.classList.remove('wx-more-open', 'wx-emoji-open');
             }
         } else if (kbOverlayH >= 60) {
-            panelH = innerH;
-            dockH = kbOverlayH + 'px';
+            // 稳态真机 iOS 键盘：dockH 锚定 baseH - vvH，panelH = vvH + dockH
+            // 保证输入栏底边恒等于 vvH，不受 window.innerHeight SVH↔LVH 伸缩影响！
+            const trueDock = Math.max(0, baseH - vvH) || kbOverlayH;
+            panelH = vvH + trueDock;
+            dockH = trueDock + 'px';
             lockTransition = true;
         } else {
             // 布局视口本身已收缩（如 669×480 / 466×340）：直接贴满可视高度，底部槽位 0px
@@ -1220,14 +1246,18 @@ function applyWxChatGeometry(vvObj, lockPortraitWidth) {
     }
 
     const hPx = Math.round(panelH) + 'px';
-    const topPx = Math.round(vvObj.offsetTop || 0) + 'px';
+    const vvTop = Math.round(vvObj.offsetTop || 0);
+    const tfVal = vvTop !== 0 ? `translate3d(0, ${vvTop}px, 0)` : 'none';
     if (chatPanel.style.getPropertyValue('height') !== hPx) {
         chatPanel.style.setProperty('height', hPx, 'important');
         chatPanel.style.setProperty('min-height', hPx, 'important');
         chatPanel.style.setProperty('max-height', hPx, 'important');
     }
-    if (chatPanel.style.getPropertyValue('top') !== topPx) {
-        chatPanel.style.setProperty('top', topPx, 'important');
+    if (chatPanel.style.getPropertyValue('top') !== '0px') {
+        chatPanel.style.setProperty('top', '0px', 'important');
+    }
+    if (chatPanel.style.getPropertyValue('transform') !== tfVal) {
+        chatPanel.style.setProperty('transform', tfVal, 'important');
     }
     if (chatPanel.style.getPropertyValue('bottom') !== 'auto') {
         chatPanel.style.setProperty('bottom', 'auto', 'important');
@@ -1296,8 +1326,10 @@ function forceChatPanelOpenOnFocus() {
     }
     ensureChatPanelFullscreen();
     if (typeof syncChatKeyboardViewport === 'function') syncChatKeyboardViewport();
-    // M69: 点开键盘时默认把聊天记录翻到底部（v2.64）
-    scrollChatToBottom();
+    // v3.5.4: 仅当原本在底部附近且尚未贴底时滚底，避免切换期间 400ms 后冗余二次拉扯
+    if (wxNearBottomAnchor && chatMessages && !isChatNearBottom(12)) {
+        chatMessages.scrollTop = chatMessages.scrollHeight;
+    }
 }
 
 // M58: 键盘弹出时隐藏主内容区（v2.53）— iOS 输入法工具条（↑↓√）半透明，
@@ -1328,15 +1360,28 @@ function showMainContentOnKbClose() {
 function syncChatKeyboardViewport() {
     const vv = window.visualViewport;
     if (!vv || !chatPanel) return;
-    // v3.5.2: 实测软键盘真实高度（覆盖带中文预测栏高达 460px 的真机键盘）；过渡期内绝不被半路帧往小覆盖！
+    // v3.5.4: 形态切换（外屏⇄内屏/旋转）时同步对应宽度的持久键盘高度与稳态屏高
+    const curBucket = getWxKbWidthBucket();
+    if (curBucket !== lastWxKbBucket) {
+        lastWxKbBucket = curBucket;
+        lastKnownKeyboardHeight = loadPersistedKeyboardHeight();
+        stableFullViewportHeight = Math.round(vv.height || window.innerHeight || 867);
+    }
     const inTransition = Date.now() < wxTransitionUntil;
-    const rawKbH = Math.round(window.innerHeight - vv.height);
-    const maxMeasureH = Math.min(460, Math.round((window.innerHeight || 867) * 0.54));
+    const innerH = window.innerHeight || Math.round(vv.height);
+    const vvH = Math.round(vv.height);
+    if (!isChatInputActive() && vvH >= innerH - 40 && !inTransition) {
+        stableFullViewportHeight = vvH;
+    }
+    const baseH = (stableFullViewportHeight && stableFullViewportHeight >= vvH) ? stableFullViewportHeight : innerH;
+    const rawKbH = Math.round(baseH - vvH);
+    const maxMeasureH = Math.min(460, Math.round(baseH * 0.54));
     if (rawKbH >= 160 && rawKbH <= maxMeasureH && chatPanel.classList.contains('mobile-expanded') && isChatInputActive()) {
         const clampedKbH = Math.max(230, Math.min(maxMeasureH, rawKbH));
         if ((!inTransition || clampedKbH >= lastKnownKeyboardHeight) && Math.abs(clampedKbH - lastKnownKeyboardHeight) >= 2) {
             lastKnownKeyboardHeight = clampedKbH;
             document.documentElement.style.setProperty('--wx-panel-h', clampedKbH + 'px');
+            persistKeyboardHeight(clampedKbH);
         }
     }
     if (isSoftKeyboardLikelyOpen(vv) && chatInputMode !== 'keyboard' && isChatInputActive() && !inTransition) {

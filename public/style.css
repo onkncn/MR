@@ -3483,11 +3483,9 @@ body {
     
     /* M63: 面板高度过渡动画（v2.58）— 消除键盘弹出/收起时面板高度突变（844↔500）
        导致的输入栏瞬间跳动。键盘弹出时面板平滑收缩、收起时平滑恢复，画面不再"跳"。 */
+    /* v3.5.4: 去掉旧版 height 过渡，交由 .wx-bottom-dock 独占 iOS 原生键盘缓动曲线，杜绝双重弹跳 */
     .chat-panel.mobile-fullscreen {
-        /* M63: 面板高度过渡动画（v2.58）— 消除键盘弹出/收起时面板高度突变（844↔500）
-           M64: 去掉 top 过渡（v2.59）— top 现在实时跟随 vv.offsetTop 补偿 iOS
-           键盘滚动，若 top 带 0.2s 过渡反而造成"返回按钮滑下去再弹回"的抖动 */
-        transition: height 0.2s ease, min-height 0.2s ease, max-height 0.2s ease;
+        transition: none;
     }
     
     /* M44: 竖屏全屏聊天页（v2.39）— 仿飞书 */
@@ -6527,6 +6525,7 @@ body {
 .room .chat-panel.mobile-expanded.kb-portrait-lock,
 .room .chat-panel.mobile-fullscreen.kb-portrait-lock {
     position: fixed !important;
+    top: 0 !important;
     left: 0 !important;
     right: 0 !important;
     width: 100% !important;
@@ -6536,8 +6535,8 @@ body {
     border-left: none !important;
     border-right: none !important;
     border-radius: 0 !important;
-    transform: none !important;
     transition: none !important;
+    will-change: transform;
     visibility: visible !important;
     pointer-events: auto !important;
     background: #1c1d20 !important;
@@ -7020,7 +7019,7 @@ body {
         display: none !important;
     }
 
-    /* Zone 4：统一底部共享槽位（键盘占位 / 表情托盘 / ⊕ 九宫格 严格同高 0px 跳动切换！） */
+    /* Zone 4：统一底部共享槽位（iOS 原生键盘曲线 0.26s，键盘⇄表情⇄⊕ 切换期间锁高 0px 位移） */
     .room .chat-panel .wx-bottom-dock {
         order: 3;
         position: relative;
@@ -7031,11 +7030,21 @@ body {
         overflow: hidden;
         flex: 0 0 auto;
         box-sizing: border-box;
-        transition: height 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+        contain: layout style;
+        transition: height 0.26s cubic-bezier(0.32, 0.72, 0, 1);
     }
     .room .chat-panel.wx-dock-locked .wx-bottom-dock,
     .room .chat-panel.wx-kb-open .wx-bottom-dock {
         transition: none !important;
+    }
+    /* 表情 ⇄ ⊕ 槽位内容极轻淡入（零垂直位移，纯粹微信原生质感） */
+    @keyframes wxDockFadeIn {
+        from { opacity: 0.72; }
+        to { opacity: 1; }
+    }
+    .room .chat-panel.wx-emoji-open .wx-bottom-dock .chat-emoji-panel,
+    .room .chat-panel.wx-more-open .wx-bottom-dock .chat-toolbar {
+        animation: wxDockFadeIn 0.12s ease-out;
     }
     /* 槽位内表情托盘：严丝合缝铺满 100% */
     .room .chat-panel .wx-bottom-dock .chat-emoji-panel {
