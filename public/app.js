@@ -316,6 +316,9 @@ const chatPanel = document.getElementById('chatPanel');
 const chatMessages = document.getElementById('chatMessages');
 const chatInput = document.getElementById('chatInput');
 const chatSendBtn = document.getElementById('chatSendBtn');
+const wxComposerBar = document.getElementById('wxComposerBar');
+const wxBottomDock = document.getElementById('wxBottomDock');
+const wxMoreBtn = document.getElementById('wxMoreBtn');
 // M43: 输入框工具栏（v2.38）— 仿飞书输入框
 const chatToolbar = document.getElementById('chatToolbar');
 const toolbarFormatBtn = document.getElementById('toolbarFormatBtn');
@@ -347,10 +350,12 @@ const CHAT_EMOJIS = [
     '✨','🎵','☕','🍺','🚀','✅','❌','💤'
 ];
 const RECENT_EMOJIS_KEY = 'mr_recent_emojis_v1';
-let chatInputMode = 'idle'; // 'idle' | 'keyboard' | 'emoji' | 'panel'
+let chatInputMode = 'idle'; // 'idle' | 'keyboard' | 'emoji' | 'more' | 'panel'
 let savedChatSelection = { start: 0, end: 0 };
-let lastKnownKeyboardHeight = 270;
+let lastKnownKeyboardHeight = 276;
 let wxNearBottomAnchor = true;
+let wxTransitionUntil = 0;
+let wxTransitionTimer = null;
 const chatFileBtn = document.getElementById('chatFileBtn');
 const chatPreviewArea = document.getElementById('chatPreviewArea');
 const chatCollapseBtn = document.getElementById('chatCollapseBtn');
@@ -871,12 +876,12 @@ function syncDuoPortraitChatMode() {
     if (!room || !chatPanel) return;
     const expanded = chatPanel.classList.contains('mobile-expanded');
     const duoInner = isDuoInnerPortrait();
-    const emojiOpen = chatInputMode === 'emoji';
+    const dockOpen = (chatInputMode === 'emoji' || chatInputMode === 'more' || chatInputMode === 'panel');
     if (expanded && duoInner) {
         const vv = window.visualViewport;
-        const kbOpen = isSoftKeyboardLikelyOpen(vv);
-        const wantFull = duoChatUserFullscreen || kbOpen || emojiOpen;
-        const lockWidth = kbOpen || emojiOpen;
+        const kbOpen = isSoftKeyboardLikelyOpen(vv) || (chatInputMode === 'keyboard' && Date.now() < wxTransitionUntil);
+        const wantFull = duoChatUserFullscreen || kbOpen || dockOpen;
+        const lockWidth = kbOpen || dockOpen;
         chatPanel.classList.toggle('mobile-fullscreen', wantFull);
         chatPanel.classList.toggle('kb-portrait-lock', lockWidth);
         room.classList.toggle('duo-portrait-chat-split', !wantFull);
@@ -884,6 +889,7 @@ function syncDuoPortraitChatMode() {
         updateDuoFullscreenBtnUI(wantFull);
         if (!wantFull) {
             clearChatPanelInlineGeometry();
+            document.documentElement.style.setProperty('--wx-dock-h', 'env(safe-area-inset-bottom, 0px)');
             showMainContentOnKbClose();
         }
     } else {
@@ -987,13 +993,16 @@ function collapseMobileChat() {
     if (!chatPanel.classList.contains('mobile-expanded')) return;
     duoChatUserFullscreen = false;
     lastChatKbActiveAt = 0;
+    wxTransitionUntil = 0;
+    clearTimeout(wxTransitionTimer);
     chatInputMode = 'idle';
     if (typeof closeChatPanels === 'function') closeChatPanels();
     if (typeof updateEmojiToggleIcon === 'function') updateEmojiToggleIcon(false);
+    document.documentElement.style.setProperty('--wx-dock-h', 'env(safe-area-inset-bottom, 0px)');
     chatPanel.classList.remove('mobile-expanded');
     chatPanel.classList.remove('mobile-fullscreen');
     chatPanel.classList.remove('kb-portrait-lock');
-    chatPanel.classList.remove('wx-emoji-open', 'wx-kb-open');
+    chatPanel.classList.remove('wx-emoji-open', 'wx-more-open', 'wx-kb-open', 'wx-dock-locked');
     room.classList.remove('duo-portrait-chat-split');
     if (chatFullscreenToggleBtn) chatFullscreenToggleBtn.classList.add('hidden');
     // M47 + v3.3.1: 收起时彻底清理键盘避让与宽/位残留内联样式
@@ -1063,39 +1072,100 @@ function unlockBodyScroll() {
     document.body.style.overflow = '';
 }
 
-// M66: rAF 持续补偿循环 — 消除 iOS 键盘滚动 offsetTop 变化的事件间隙。
-// vv scroll/resize 事件触发有延迟，间隙期间面板 top 未跟上 offsetTop 就会瞬移。
-// rAF 每帧同步，视觉恒 0（面板视觉位置 = layoutTop − offsetTop = 0 恒成立）。
+// v3.5.1: 统一底部槽位与面板几何同步（syncChatKeyboardViewport 与 rAF 循环共享同一算法，彻底消除竞态与跳动）
+function getWxPanelTargetHeight() {
+    const h = window.innerHeight || 867;
+    const w = window.innerWidth || 669;
+    const isLand = !isTruePortrait() && w > h;
+    if (isLand) {
+        if (h <= 490) return Math.min(148, Math.round(h * 0.40));
+        return Math.min(210, Math.round(h * 0.42));
+    }
+    return Math.max(230, Math.min(360, Math.min(lastKnownKeyboardHeight, Math.round(h * 0.48))));
+}
+
+function applyWxChatGeometry(vvObj, lockPortraitWidth) {
+    if (!chatPanel || !vvObj) return;
+    const innerH = window.innerHeight || Math.round(vvObj.height);
+    const vvH = Math.round(vvObj.height);
+    const kbOverlayH = Math.max(0, innerH - vvH);
+    const inTransition = Date.now() < wxTransitionUntil;
+    const dockPanelMode = (chatInputMode === 'emoji' || chatInputMode === 'more' || chatInputMode === 'panel');
+
+    let panelH = vvH;
+    let dockH = 'env(safe-area-inset-bottom, 0px)';
+    let lockTransition = false;
+
+    if (dockPanelMode) {
+        // 表情 / ⊕ 更多 / 定时与格式面板：面板铺满全高，.wx-bottom-dock 锁齐键盘高度 → 0px 跳动
+        panelH = innerH;
+        dockH = getWxPanelTargetHeight() + 'px';
+        lockTransition = inTransition;
+    } else if (chatInputMode === 'keyboard' || isSoftKeyboardLikelyOpen(vvObj)) {
+        if (kbOverlayH >= 60) {
+            // 真机 iOS Safari（visualViewport 收缩，layout 视口不变）：
+            // 面板铺满 innerH，.wx-bottom-dock = kbOverlayH（位于键盘正后方），输入栏底边精准齐平键盘顶沿！
+            panelH = innerH;
+            dockH = kbOverlayH + 'px';
+            lockTransition = true;
+        } else if (inTransition) {
+            // 表情/⊕ → 键盘过渡窗：死锁 .wx-bottom-dock 保持原高度，等系统键盘滑出覆盖，绝不掉到底部再弹起！
+            panelH = innerH;
+            dockH = getWxPanelTargetHeight() + 'px';
+            lockTransition = true;
+        } else {
+            // 布局视口本身已收缩（如 669×480 / 466×340）：直接贴满可视高度，底部槽位 0px
+            panelH = vvH;
+            dockH = '0px';
+            lockTransition = true;
+        }
+    } else {
+        panelH = vvH;
+        dockH = 'env(safe-area-inset-bottom, 0px)';
+    }
+
+    chatPanel.classList.toggle('wx-dock-locked', lockTransition);
+    if (document.documentElement.style.getPropertyValue('--wx-dock-h') !== dockH) {
+        document.documentElement.style.setProperty('--wx-dock-h', dockH);
+    }
+
+    const hPx = Math.round(panelH) + 'px';
+    const topPx = Math.round(vvObj.offsetTop || 0) + 'px';
+    if (chatPanel.style.getPropertyValue('height') !== hPx) {
+        chatPanel.style.setProperty('height', hPx, 'important');
+        chatPanel.style.setProperty('min-height', hPx, 'important');
+        chatPanel.style.setProperty('max-height', hPx, 'important');
+    }
+    if (chatPanel.style.getPropertyValue('top') !== topPx) {
+        chatPanel.style.setProperty('top', topPx, 'important');
+    }
+    if (chatPanel.style.getPropertyValue('bottom') !== 'auto') {
+        chatPanel.style.setProperty('bottom', 'auto', 'important');
+    }
+    if (lockPortraitWidth) {
+        const wPx = Math.round(vvObj.width || window.innerWidth) + 'px';
+        const leftPx = Math.round(vvObj.offsetLeft || 0) + 'px';
+        if (chatPanel.style.getPropertyValue('width') !== wPx) {
+            chatPanel.style.setProperty('width', wPx, 'important');
+            chatPanel.style.setProperty('min-width', wPx, 'important');
+            chatPanel.style.setProperty('max-width', wPx, 'important');
+        }
+        if (chatPanel.style.getPropertyValue('left') !== leftPx) {
+            chatPanel.style.setProperty('left', leftPx, 'important');
+            chatPanel.style.setProperty('right', 'auto', 'important');
+        }
+    }
+}
+
+// M66: rAF 持续补偿循环 — 统一调用 applyWxChatGeometry，消除与键盘/表情切换的竞态
 let kbCompensateRAF = null;
 function startKbCompensateLoop() {
     if (kbCompensateRAF) return;
     const tick = () => {
         if (chatPanel && chatPanel.classList.contains('mobile-expanded') && window.innerWidth <= 1024) {
             const vv = window.visualViewport;
-            const vvTop = (vv && vv.offsetTop) || 0;
-            const wantTop = Math.round(vvTop) + 'px';
-            if (chatPanel.style.getPropertyValue('top') !== wantTop) {
-                chatPanel.style.setProperty('top', wantTop, 'important');
-            }
-            if (chatPanel.classList.contains('kb-portrait-lock') && vv) {
-                const wantW = Math.round(vv.width || window.innerWidth) + 'px';
-                const wantH = Math.round(vv.height) + 'px';
-                const wantL = Math.round(vv.offsetLeft || 0) + 'px';
-                if (chatPanel.style.getPropertyValue('width') !== wantW) {
-                    chatPanel.style.setProperty('width', wantW, 'important');
-                    chatPanel.style.setProperty('min-width', wantW, 'important');
-                    chatPanel.style.setProperty('max-width', wantW, 'important');
-                }
-                if (chatPanel.style.getPropertyValue('left') !== wantL) {
-                    chatPanel.style.setProperty('left', wantL, 'important');
-                    chatPanel.style.setProperty('right', 'auto', 'important');
-                }
-                if (chatPanel.style.getPropertyValue('height') !== wantH) {
-                    chatPanel.style.setProperty('height', wantH, 'important');
-                    chatPanel.style.setProperty('min-height', wantH, 'important');
-                    chatPanel.style.setProperty('max-height', wantH, 'important');
-                    chatPanel.style.setProperty('bottom', 'auto', 'important');
-                }
+            if (vv) {
+                applyWxChatGeometry(vv, chatPanel.classList.contains('kb-portrait-lock'));
             }
             kbCompensateRAF = requestAnimationFrame(tick);
         } else {
@@ -1168,61 +1238,47 @@ function showMainContentOnKbClose() {
 function syncChatKeyboardViewport() {
     const vv = window.visualViewport;
     if (!vv || !chatPanel) return;
-    // v3.4.0: 实测软键盘真实高度并同步至 --wx-panel-h，让微信表情面板与系统键盘等高无缝衔接
+    // v3.5.1: 实测软键盘真实高度并同步至 --wx-panel-h，让统一底部槽位与系统键盘严格等高
     const rawKbH = Math.round(window.innerHeight - vv.height);
-    if (rawKbH >= 180 && rawKbH <= 420 && chatPanel.classList.contains('mobile-expanded')) {
-        const clampedKbH = Math.max(230, Math.min(340, rawKbH));
-        if (Math.abs(clampedKbH - lastKnownKeyboardHeight) >= 6) {
+    if (rawKbH >= 160 && rawKbH <= 440 && chatPanel.classList.contains('mobile-expanded')) {
+        const clampedKbH = Math.max(230, Math.min(360, rawKbH));
+        if (Math.abs(clampedKbH - lastKnownKeyboardHeight) >= 4) {
             lastKnownKeyboardHeight = clampedKbH;
             document.documentElement.style.setProperty('--wx-panel-h', clampedKbH + 'px');
         }
     }
-    if (isSoftKeyboardLikelyOpen(vv) && chatInputMode !== 'keyboard' && isChatInputActive()) {
+    const inTransition = Date.now() < wxTransitionUntil;
+    if (isSoftKeyboardLikelyOpen(vv) && chatInputMode !== 'keyboard' && isChatInputActive() && !inTransition) {
         chatInputMode = 'keyboard';
         if (typeof closeChatPanels === 'function') closeChatPanels();
         if (typeof updateEmojiToggleIcon === 'function') updateEmojiToggleIcon(false);
-    } else if (!isSoftKeyboardLikelyOpen(vv) && !isChatInputActive() && chatInputMode === 'keyboard') {
+    } else if (!isSoftKeyboardLikelyOpen(vv) && !isChatInputActive() && chatInputMode === 'keyboard' && !inTransition) {
         chatInputMode = 'idle';
     }
-    // Duo 展开竖屏分屏态且未弹键盘/未开表情时：严禁接管高度和隐藏主内容/控制胶囊
+    const isDockPanelMode = () => (chatInputMode === 'emoji' || chatInputMode === 'more' || chatInputMode === 'panel');
+    // Duo 展开竖屏分屏态且未弹键盘/未开底部面板时：严禁接管高度和隐藏主内容/控制胶囊
     const shouldTakeoverViewport = (vvObj) => {
         if (!chatPanel.classList.contains('mobile-expanded') || window.innerWidth > 1024) return false;
         const portrait = isTruePortrait();
-        const kbOpen = isSoftKeyboardLikelyOpen(vvObj);
-        const emojiOpen = chatInputMode === 'emoji';
+        const kbOpen = isSoftKeyboardLikelyOpen(vvObj) || (chatInputMode === 'keyboard' && Date.now() < wxTransitionUntil);
+        const dockOpen = isDockPanelMode();
         if (isDuoInnerPortrait()) {
-            return duoChatUserFullscreen || kbOpen || emojiOpen;
+            return duoChatUserFullscreen || kbOpen || dockOpen;
         }
-        return portrait || kbOpen;
+        return portrait || kbOpen || dockOpen;
     };
     const applyTakeover = (vvObj) => {
         const portrait = isTruePortrait();
-        const kbOpen = isSoftKeyboardLikelyOpen(vvObj);
-        const emojiOpen = chatInputMode === 'emoji';
-        const lockPortraitWidth = portrait && (kbOpen || emojiOpen || chatPanel.classList.contains('mobile-fullscreen'));
+        const kbOpen = isSoftKeyboardLikelyOpen(vvObj) || (chatInputMode === 'keyboard' && Date.now() < wxTransitionUntil);
+        const dockOpen = isDockPanelMode();
+        const lockPortraitWidth = portrait && (kbOpen || dockOpen || chatPanel.classList.contains('mobile-fullscreen'));
         chatPanel.classList.toggle('kb-portrait-lock', lockPortraitWidth);
-        const hPx = Math.round(vvObj.height) + 'px';
-        const topPx = Math.round(vvObj.offsetTop || 0) + 'px';
-        chatPanel.style.setProperty('height', hPx, 'important');
-        chatPanel.style.setProperty('min-height', hPx, 'important');
-        chatPanel.style.setProperty('max-height', hPx, 'important');
-        chatPanel.style.setProperty('top', topPx, 'important');
-        chatPanel.style.setProperty('bottom', 'auto', 'important');
-        if (lockPortraitWidth) {
-            const wPx = Math.round(vvObj.width || window.innerWidth) + 'px';
-            const leftPx = Math.round(vvObj.offsetLeft || 0) + 'px';
-            chatPanel.style.setProperty('width', wPx, 'important');
-            chatPanel.style.setProperty('min-width', wPx, 'important');
-            chatPanel.style.setProperty('max-width', wPx, 'important');
-            chatPanel.style.setProperty('left', leftPx, 'important');
-            chatPanel.style.setProperty('right', 'auto', 'important');
-        }
+        applyWxChatGeometry(vvObj, lockPortraitWidth);
         chatPanel.style.setProperty('z-index', '520', 'important');
         lockBodyScroll();
         if (portrait) hideMainContentOnKb();
         startKbCompensateLoop();
-        // 微信级上推滚动：软键盘/表情弹出时若原本处于底部附近，逐帧粘附在最新消息底部
-        if ((kbOpen || emojiOpen) && wxNearBottomAnchor && chatMessages) {
+        if ((kbOpen || dockOpen) && wxNearBottomAnchor && chatMessages) {
             chatMessages.scrollTop = chatMessages.scrollHeight;
         }
     };
@@ -1241,8 +1297,9 @@ function syncChatKeyboardViewport() {
     if (shouldTakeoverViewport(vv)) {
         applyTakeover(vv);
     } else {
-        chatPanel.classList.remove('kb-portrait-lock');
+        chatPanel.classList.remove('kb-portrait-lock', 'wx-dock-locked');
         clearChatPanelInlineGeometry();
+        document.documentElement.style.setProperty('--wx-dock-h', 'env(safe-area-inset-bottom, 0px)');
         unlockBodyScroll();
         stopKbCompensateLoop();
         scheduleShowMainContent();
@@ -1334,6 +1391,13 @@ function buildMobileMembersList() {
         mobileMembersList.appendChild(item);
     });
     mobileMembersBadge.textContent = names.size;
+    // v3.5.1: 微信群聊风格顶栏标题：显示「频道名 (人数)」
+    const chatTitleEl = chatPanel ? chatPanel.querySelector('.chat-title') : null;
+    if (chatTitleEl) {
+        chatTitleEl.textContent = currentChannel && currentChannel.name
+            ? `${currentChannel.name} (${names.size})`
+            : '聊天';
+    }
 }
 
 function openMobileMembersPanel() {
@@ -2211,6 +2275,7 @@ function updateSendBtnState() {
     const hasText = Boolean(chatInput && chatInput.value.length > 0);
     const hasContent = Boolean((chatInput && chatInput.value.trim()) || pendingImages.length > 0);
     if (chatSendBtn) chatSendBtn.classList.toggle('is-empty', !hasContent);
+    if (wxComposerBar) wxComposerBar.classList.toggle('has-content', hasContent);
     const emojiSendBtn = document.getElementById('emojiSendBtn');
     if (emojiSendBtn) emojiSendBtn.classList.toggle('is-empty', !hasContent);
     const emojiBackspaceBtn = document.getElementById('emojiBackspaceBtn');
@@ -2295,9 +2360,13 @@ function updateEmojiToggleIcon(isEmojiOpen) {
 function syncWxChatStateClasses() {
     if (!chatPanel) return;
     const isEmoji = chatInputMode === 'emoji' && chatEmojiPanel && !chatEmojiPanel.classList.contains('hidden');
-    const isKb = !isEmoji && (chatInputMode === 'keyboard' || isSoftKeyboardLikelyOpen());
+    const isMore = chatInputMode === 'more';
+    const isPanel = chatInputMode === 'panel';
+    const isKb = !isEmoji && !isMore && !isPanel && (chatInputMode === 'keyboard' || isSoftKeyboardLikelyOpen());
     chatPanel.classList.toggle('wx-emoji-open', isEmoji);
+    chatPanel.classList.toggle('wx-more-open', isMore);
     chatPanel.classList.toggle('wx-kb-open', isKb);
+    if (wxMoreBtn) wxMoreBtn.classList.toggle('active', isMore);
     updateEmojiToggleIcon(isEmoji);
 }
 
@@ -2308,6 +2377,9 @@ function closeChatPanels(except) {
         if (chatInputMode === 'emoji') chatInputMode = isChatInputActive() ? 'keyboard' : 'idle';
         updateEmojiToggleIcon(false);
     }
+    if (except !== 'more' && chatInputMode === 'more') {
+        chatInputMode = isChatInputActive() ? 'keyboard' : 'idle';
+    }
     if (except !== 'at') {
         chatAtPanel.classList.add('hidden');
         liveAtRange = null;
@@ -2317,22 +2389,35 @@ function closeChatPanels(except) {
     syncWxChatStateClasses();
 }
 
+function armWxDockTransition(durationMs = 450) {
+    wxTransitionUntil = Date.now() + durationMs;
+    clearTimeout(wxTransitionTimer);
+    wxTransitionTimer = setTimeout(() => {
+        wxTransitionUntil = 0;
+        if (typeof syncChatKeyboardViewport === 'function') syncChatKeyboardViewport();
+    }, durationMs + 20);
+}
+
 function setChatInputMode(nextMode, options = {}) {
     const isMobileLayout = window.innerWidth <= 1024;
+    const prevMode = chatInputMode;
+    const wasDockActive = (prevMode === 'keyboard' || prevMode === 'emoji' || prevMode === 'more' || prevMode === 'panel' || isSoftKeyboardLikelyOpen());
+
     if (nextMode === 'emoji') {
         wxNearBottomAnchor = isChatNearBottom(120);
         saveChatCursor();
+        if (isMobileLayout && wasDockActive) armWxDockTransition(450);
         chatInputMode = 'emoji';
         closeChatPanels('emoji');
         chatEmojiPanel.classList.remove('hidden');
         updateEmojiToggleIcon(true);
         updateSendBtnState();
-        // 微信核心：点表情主动收起软键盘，表情抽屉等高接管底部槽位
+        // 先锁定统一底部槽位并渲染表情，再 blur 收起软键盘 → 输入栏 0px 跳动！
+        syncDuoPortraitChatMode();
+        if (typeof syncChatKeyboardViewport === 'function') syncChatKeyboardViewport();
         if (isMobileLayout && document.activeElement === chatInput) {
             chatInput.blur();
         }
-        syncDuoPortraitChatMode();
-        if (typeof syncChatKeyboardViewport === 'function') syncChatKeyboardViewport();
         if (wxNearBottomAnchor && chatMessages) {
             chatMessages.scrollTop = chatMessages.scrollHeight;
             requestAnimationFrame(() => {
@@ -2341,12 +2426,31 @@ function setChatInputMode(nextMode, options = {}) {
         }
         return;
     }
+    if (nextMode === 'more') {
+        wxNearBottomAnchor = isChatNearBottom(120);
+        saveChatCursor();
+        if (isMobileLayout && wasDockActive) armWxDockTransition(450);
+        chatInputMode = 'more';
+        closeChatPanels('more');
+        if (chatToolbar) chatToolbar.classList.remove('hidden');
+        syncDuoPortraitChatMode();
+        if (typeof syncChatKeyboardViewport === 'function') syncChatKeyboardViewport();
+        if (isMobileLayout && document.activeElement === chatInput) {
+            chatInput.blur();
+        }
+        if (wxNearBottomAnchor && chatMessages) {
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+        return;
+    }
     if (nextMode === 'keyboard') {
         wxNearBottomAnchor = isChatNearBottom(120);
+        if (isMobileLayout && wasDockActive) armWxDockTransition(450);
         chatInputMode = 'keyboard';
         closeChatPanels();
+        // 关键：必须在用户点击手势内同步调用 focus({ preventScroll: true })，iOS Safari 才会 100% 弹出系统软键盘！
         if (options.focusInput && chatInput) {
-            chatInput.focus();
+            try { chatInput.focus({ preventScroll: true }); } catch (e) { chatInput.focus(); }
             const len = chatInput.value.length;
             const pos = Math.min(savedChatSelection.end ?? len, len);
             try { chatInput.setSelectionRange(pos, pos); } catch (e) {}
@@ -2357,15 +2461,19 @@ function setChatInputMode(nextMode, options = {}) {
     }
     if (nextMode === 'panel') {
         const target = options.panelName || '';
+        if (isMobileLayout && wasDockActive) armWxDockTransition(450);
         chatInputMode = 'panel';
         closeChatPanels(target);
         if (isMobileLayout && target !== 'at' && document.activeElement === chatInput) {
             chatInput.blur();
         }
-        syncWxChatStateClasses();
+        syncDuoPortraitChatMode();
+        if (typeof syncChatKeyboardViewport === 'function') syncChatKeyboardViewport();
         return;
     }
-    // idle：收起软键盘与所有底部面板
+    // idle：收起软键盘与所有底部面板，槽位平滑缩回安全区
+    wxTransitionUntil = 0;
+    clearTimeout(wxTransitionTimer);
     chatInputMode = 'idle';
     closeChatPanels();
     if (options.blurInput !== false && isChatInputActive()) {
@@ -2479,11 +2587,11 @@ chatInput.addEventListener('click', () => {
     saveChatCursor();
     detectLiveAtQuery();
 });
-// 微信核心：表情面板打开时点输入框，立刻无缝切回系统键盘
+// 微信核心：表情 / ⊕ 更多面板打开时点输入框，锁定统一槽位高度无缝切回系统键盘
 ['pointerdown', 'focus'].forEach((ev) => {
     chatInput.addEventListener(ev, () => {
         wxNearBottomAnchor = isChatNearBottom(120);
-        if (chatInputMode === 'emoji' || !chatEmojiPanel.classList.contains('hidden')) {
+        if (chatInputMode === 'emoji' || chatInputMode === 'more' || chatInputMode === 'panel' || !chatEmojiPanel.classList.contains('hidden')) {
             setChatInputMode('keyboard', { focusInput: false });
         } else if (ev === 'focus') {
             chatInputMode = 'keyboard';
@@ -2637,7 +2745,7 @@ function buildEmojiPanel() {
 buildEmojiPanel();
 
 // 微信同款「笑脸 ⇄ 键盘」双态切换：
-// mousedown 拦截默认失焦（不影响 iOS click 触发），确保「键盘 ⇄ 表情」切换零闪烁无缝衔接
+// mousedown 拦截默认失焦（不影响 iOS click 触发），在 click 内同步完成 0px 跳动切换
 toolbarEmojiBtn.addEventListener('mousedown', (e) => {
     e.preventDefault();
     saveChatCursor();
@@ -2647,19 +2755,36 @@ toolbarEmojiBtn.addEventListener('pointerdown', () => {
 });
 toolbarEmojiBtn.addEventListener('click', (e) => {
     e.stopPropagation();
-    const isCurrentlyEmoji = !chatEmojiPanel.classList.contains('hidden');
+    const isCurrentlyEmoji = (chatInputMode === 'emoji' && !chatEmojiPanel.classList.contains('hidden'));
     if (isCurrentlyEmoji) {
-        // 微信：表情态再点按钮（键盘图标）→ 关闭表情并无缝唤起软键盘
         if (window.innerWidth <= 1024) {
             setChatInputMode('keyboard', { focusInput: true });
         } else {
             setChatInputMode('idle', { blurInput: false });
         }
     } else {
-        // 微信：进入表情态（主动收起软键盘，下方等高弹出表情面板）
         setChatInputMode('emoji');
     }
 });
+
+// 微信同款「⊕ 更多九宫格」按钮（与键盘、表情严格共享统一底部槽位，0px 跳动）
+if (wxMoreBtn) {
+    wxMoreBtn.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        saveChatCursor();
+    });
+    wxMoreBtn.addEventListener('pointerdown', () => {
+        saveChatCursor();
+    });
+    wxMoreBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (chatInputMode === 'more') {
+            setChatInputMode('keyboard', { focusInput: true });
+        } else {
+            setChatInputMode('more');
+        }
+    });
+}
 
 // ② @ 提及联想（排除自己 + 支持按输入关键词实时过滤）
 function buildAtPanel(filterKeyword = '') {
@@ -2741,7 +2866,11 @@ function buildFormatPanel() {
         });
         formatPanelEl.appendChild(btn);
     });
-    chatToolbar.parentNode.insertBefore(formatPanelEl, chatToolbar.nextSibling);
+    if (wxBottomDock) {
+        wxBottomDock.appendChild(formatPanelEl);
+    } else {
+        chatToolbar.parentNode.insertBefore(formatPanelEl, chatToolbar.nextSibling);
+    }
 }
 buildFormatPanel();
 toolbarFormatBtn.addEventListener('click', (e) => {
@@ -2854,13 +2983,14 @@ toolbarExpandBtn.addEventListener('click', () => {
     chatInput.focus();
 });
 
-// 点击空白处关闭所有面板（排除发送按钮，保证微信表情/键盘连发不意外收起）
+// 点击空白处关闭所有面板（排除发送按钮、⊕ 更多与底部槽位，保证连发与切换不意外收起）
 document.addEventListener('click', (e) => {
     if (!e.target.closest('.chat-toolbar') && !e.target.closest('.chat-emoji-panel') &&
         !e.target.closest('.chat-at-panel') && !e.target.closest('.chat-schedule-panel') &&
         !e.target.closest('.chat-format-panel') && !e.target.closest('#chatInput') &&
-        !e.target.closest('#chatSendBtn')) {
-        if (chatInputMode === 'emoji' || chatInputMode === 'panel') {
+        !e.target.closest('#chatSendBtn') && !e.target.closest('#wxMoreBtn') &&
+        !e.target.closest('#toolbarEmojiBtn') && !e.target.closest('#wxBottomDock')) {
+        if (chatInputMode === 'emoji' || chatInputMode === 'more' || chatInputMode === 'panel') {
             setChatInputMode('idle', { blurInput: false });
         } else {
             closeChatPanels();
@@ -2869,7 +2999,7 @@ document.addEventListener('click', (e) => {
 });
 
 // ─────────────────────────────────────
-// v3.4.0: 微信同款画面滚动、滑动收键盘/表情 & Safari 防漂移守护
+// v3.5.1: 微信同款画面滚动、滑动收键盘/表情/更多 & Safari 防漂移守护
 // ─────────────────────────────────────
 (function initWeChatChatScrollAndGestures() {
     if (!chatMessages || !chatPanel) return;
@@ -2877,15 +3007,17 @@ document.addEventListener('click', (e) => {
     let touchStartY = 0;
     let dismissedInSwipe = false;
 
-    const isInputOrEmojiOpen = () => {
+    const isInputOrDockOpen = () => {
         return chatInputMode === 'emoji'
+            || chatInputMode === 'more'
+            || chatInputMode === 'panel'
             || chatInputMode === 'keyboard'
             || isChatInputActive()
             || (chatEmojiPanel && !chatEmojiPanel.classList.contains('hidden'))
             || isSoftKeyboardLikelyOpen();
     };
 
-    // 1. 滑动历史聊天记录（>12px）自动收起键盘 / 微信表情面板
+    // 1. 滑动历史聊天记录（>12px）自动收起键盘 / 微信表情 / ⊕ 更多面板
     chatMessages.addEventListener('touchstart', (e) => {
         if (!e.touches || !e.touches[0]) return;
         touchStartX = e.touches[0].clientX;
@@ -2898,19 +3030,19 @@ document.addEventListener('click', (e) => {
         if (window.innerWidth > 1024) return;
         const dy = Math.abs(e.touches[0].clientY - touchStartY);
         const dx = Math.abs(e.touches[0].clientX - touchStartX);
-        if (dy > 12 && dy >= dx && isInputOrEmojiOpen()) {
+        if (dy > 12 && dy >= dx && isInputOrDockOpen()) {
             dismissedInSwipe = true;
             setChatInputMode('idle', { blurInput: true });
         }
     }, { passive: true });
 
-    // 2. 轻点聊天记录空白处收起键盘 / 表情面板（不干扰链接、图片、操作按钮和文本选择）
+    // 2. 轻点聊天记录空白处收起键盘 / 表情 / ⊕ 更多面板
     chatMessages.addEventListener('click', (e) => {
         if (window.innerWidth > 1024) return;
         if (e.target.closest('a, button, img, video, .chat-msg-actions')) return;
         const sel = window.getSelection ? window.getSelection().toString() : '';
         if (sel) return;
-        if (isInputOrEmojiOpen()) {
+        if (isInputOrDockOpen()) {
             setChatInputMode('idle', { blurInput: true });
         }
     });
@@ -2918,7 +3050,7 @@ document.addEventListener('click', (e) => {
     // 3. 拦截顶栏/输入栏非滚动区的 touchmove，杜绝 iOS Safari 整页漂移把顶栏顶出屏幕
     const blockChromeViewportDrift = (e) => {
         if (window.innerWidth > 1024 || !chatPanel.classList.contains('mobile-expanded')) return;
-        if (e.target.closest('#chatInput, .wx-emoji-scroll, .chat-at-panel, .chat-schedule-panel, .chat-preview-area')) {
+        if (e.target.closest('#chatInput, .wx-emoji-scroll, .chat-toolbar, .chat-at-panel, .chat-schedule-panel, .chat-preview-area')) {
             return;
         }
         e.preventDefault();
@@ -7750,7 +7882,17 @@ function addChatMessage(data, options = {}) {
         headerEl.appendChild(actionsEl);
     }
     
-    msgEl.appendChild(headerEl);
+    // v3.5.1: 微信同款圆角方形头像 + 气泡主体行结构
+    const avatarEl = document.createElement('div');
+    avatarEl.className = 'wx-msg-avatar';
+    avatarEl.textContent = (data.user || '?').charAt(0).toUpperCase();
+    if (!isSelf) {
+        avatarEl.style.background = getUserColor(data.user);
+    }
+
+    const bodyEl = document.createElement('div');
+    bodyEl.className = 'wx-msg-body';
+    bodyEl.appendChild(headerEl);
     
     const contentEl = document.createElement('div');
     contentEl.className = 'chat-message-content';
@@ -7776,7 +7918,9 @@ function addChatMessage(data, options = {}) {
         contentEl.innerHTML = renderFormattedMessage(data.message);
     }
     
-    msgEl.appendChild(contentEl);
+    bodyEl.appendChild(contentEl);
+    msgEl.appendChild(avatarEl);
+    msgEl.appendChild(bodyEl);
 
     // v3.1.0: 实时新消息才触发未读角标与被@提醒（历史拉取绝不误炸提醒；聊天窗口打开时也不弹冗余红点）
     if (!isHistory && !isSelf && !isChatCurrentlyVisible()) {
