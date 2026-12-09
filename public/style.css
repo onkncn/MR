@@ -2114,7 +2114,7 @@ body {
 
 @supports (-webkit-touch-callout: none) {
     /* 严禁对 .main-content / .chat-messages 施加 -webkit-overflow-scrolling: touch：
-       会触发 iOS WebKit 独立合成滚动层，破坏子元素 position:fixed 命中测试及键盘收缩重绘 */
+       会触发 iOS WebKit 独立合成滚动层，破坏子元素 fixed 命中及键盘弹出重排宽度 */
     .sidebar-left,
     .participants-list,
     .channel-list-container {
@@ -2193,8 +2193,6 @@ body {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    flex: 0 0 auto;
-    flex-shrink: 0;
 }
 
 .chat-title {
@@ -2594,8 +2592,6 @@ body {
     border-top: 1px solid #202225;
     margin-top: auto;
     flex-wrap: wrap;
-    flex: 0 0 auto;
-    flex-shrink: 0;
 }
 
 /* M43: 输入框工具栏（v2.38）— 仿飞书输入框 */
@@ -3717,19 +3713,19 @@ body {
         font-size: 14px;
     }
     
-    /* v3.4.1: 移动端工具栏统一放在输入框上方且常驻显示，分隔线位于工具栏底部 */
-    .chat-input-area .chat-toolbar {
-        order: 1;
-        border-top: none;
-        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-        padding-top: 0;
-        padding-bottom: 6px;
-        margin-top: 0;
-        margin-bottom: 4px;
-    }
+    /* M49: 移动端工具栏移到输入框下方 — 同步把分隔线改到工具栏顶部，去掉悬空的底部 border-bottom */
     .chat-input-area .chat-input,
     .chat-input-area .chat-send-btn {
         order: 4;
+    }
+    .chat-input-area .chat-toolbar {
+        order: 5;
+        border-bottom: none;
+        border-top: 1px solid rgba(255, 255, 255, 0.06);
+        padding-top: 6px;
+        padding-bottom: 0;
+        margin-top: 4px;
+        margin-bottom: 0;
     }
     
     .chat-file-btn,
@@ -5368,8 +5364,7 @@ body {
 }
 .room[data-duo-screen="duo-inner-portrait"] .chat-panel .chat-toolbar {
   gap: 8px;
-  padding-top: 0;
-  padding-bottom: 8px;
+  padding-top: 8px;
 }
 .room[data-duo-screen="duo-inner-portrait"] .chat-panel .chat-toolbar-btn,
 .room[data-duo-screen="duo-inner-portrait"] .chat-panel .chat-toolbar .chat-file-btn {
@@ -6525,83 +6520,36 @@ body {
     line-height: 1.6;
 }
 
-/* ====== v3.4.0 标准移动端 IM 三段式聊天壳（顶栏绝对固定 · 中部独立滚动 · 弹键盘自动收拢工具栏） ======
-   参考微信 / 飞书 / iMessage：
-   1. 竖屏打开聊天即进入标准三段式全屏壳（.portrait-im-shell），顶栏从始至终钉死在视口最上方 0 位移；
-   2. 键盘弹出时由 JS 冻结 Duo 形态并挂上 .kb-open，保持 100% 宽度不误触发横屏 280px 抽屉，
-      同时自动隐藏下方 .chat-toolbar 缩成紧凑单行输入栏，最大化历史消息可视空间；
-   3. 收起键盘（含轻点消息区空白处）后自动恢复完整两行输入栏与工具栏。 */
-html.chat-im-open,
-html.chat-im-open body {
-    overflow: hidden !important;
-    overscroll-behavior: none !important;
-}
-.room .chat-panel.mobile-expanded.portrait-im-shell,
-.room .chat-panel.mobile-fullscreen.portrait-im-shell {
+/* ====== v3.3.1 修复 iPhone Duo 竖屏弹键盘时聊天记录被缩窄至左侧 1/3 的问题 ======
+   根因：Duo 竖屏宽高比 ~0.70，弹出软键盘后可视高度 < 宽度，误触发 @media (orientation: landscape)
+   和 duo-outer-landscape 的 width:280px/300px 抽屉样式，导致聊天区被挤到局部窄列。
+   方案：竖屏键盘激活期间由 JS 挂上 .kb-portrait-lock，强制铺满 100% 视口宽度、禁过渡抖动。 */
+.room .chat-panel.mobile-expanded.kb-portrait-lock,
+.room .chat-panel.mobile-fullscreen.kb-portrait-lock {
     position: fixed !important;
-    top: 0 !important;
     left: 0 !important;
-    right: auto !important;
-    bottom: auto !important;
+    right: 0 !important;
     width: 100% !important;
     min-width: 100% !important;
     max-width: 100% !important;
     margin: 0 !important;
-    border: none !important;
+    border-left: none !important;
+    border-right: none !important;
     border-radius: 0 !important;
-    transform: translate3d(var(--kb-offset-x, 0px), var(--kb-offset-y, 0px), 0) !important;
-    will-change: transform;
+    transform: none !important;
     transition: none !important;
     visibility: visible !important;
     pointer-events: auto !important;
-    display: flex !important;
-    flex-direction: column !important;
-    overflow: hidden !important;
-    overscroll-behavior: none !important;
-    touch-action: none !important;
     background: #1c1d20 !important;
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
     z-index: 520 !important;
 }
-/* ① 固定顶栏（微信 iOS Duo 导航栏风格）：居中标题 + 左右圆形微磨砂按钮，弹键盘零跳动 */
-.room .chat-panel.portrait-im-shell .chat-header {
-    position: relative !important;
-    z-index: 30 !important;
-    flex: 0 0 auto !important;
-    flex-shrink: 0 !important;
+.room .chat-panel.kb-portrait-lock .chat-header {
     width: 100% !important;
     max-width: 100% !important;
-    min-height: 52px;
-    padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px 10px !important;
+    padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px 12px !important;
     box-sizing: border-box !important;
-    background: #222326 !important;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
-    touch-action: none !important;
 }
-.room .chat-panel.portrait-im-shell .chat-header .chat-title {
-    position: absolute;
-    left: 50%;
-    transform: translateX(-50%);
-    font-size: 17px;
-    font-weight: 600;
-    letter-spacing: 0.2px;
-    color: #f4f5f7;
-    pointer-events: none;
-    white-space: nowrap;
-}
-.room .chat-panel.portrait-im-shell .chat-header #chatCollapseBtn,
-.room .chat-panel.portrait-im-shell .chat-header #chatFullscreenToggleBtn,
-.room .chat-panel.portrait-im-shell .chat-header #mobileMembersBtn {
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.07);
-    border: 1px solid rgba(255, 255, 255, 0.09);
-    color: #eef0f3;
-}
-/* ② 中部唯一可滚动历史消息区（微信 Duo 气泡比例与清晰层级） */
-.room .chat-panel.portrait-im-shell .chat-messages {
-    position: relative !important;
-    z-index: 1 !important;
+.room .chat-panel.kb-portrait-lock .chat-messages {
     width: 100% !important;
     min-width: 0 !important;
     max-width: 100% !important;
@@ -6609,79 +6557,299 @@ html.chat-im-open body {
     min-height: 0 !important;
     overflow-x: hidden !important;
     overflow-y: auto !important;
-    overscroll-behavior: contain !important;
-    touch-action: pan-y !important;
     box-sizing: border-box !important;
-    padding: 14px 18px !important;
-    gap: 14px !important;
+    padding: 12px 16px !important;
 }
-.room .chat-panel.portrait-im-shell .chat-message {
+.room .chat-panel.kb-portrait-lock .chat-message {
     max-width: 78% !important;
     min-width: 0 !important;
 }
-.room[data-duo-screen="duo-inner-portrait"] .chat-panel.portrait-im-shell .chat-message {
-    max-width: 72% !important;
-}
-.room .chat-panel.portrait-im-shell .chat-message-content {
-    padding: 10px 14px;
-    font-size: 15px;
-    line-height: 1.5;
-}
-.room .chat-panel.portrait-im-shell .chat-message.other .chat-message-content {
-    border-radius: 4px 16px 16px 16px;
-    background: rgba(255, 255, 255, 0.085);
-    border: 1px solid rgba(255, 255, 255, 0.09);
-}
-.room .chat-panel.portrait-im-shell .chat-message.self .chat-message-content {
-    border-radius: 16px 4px 16px 16px;
-    background: rgba(88, 92, 102, 0.94);
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    color: #f5f6f8;
-}
-/* ③ 底部输入区（微信 Duo 胶囊输入栏 + 常驻上方工具栏，弹键盘不隐藏） */
-.room .chat-panel.portrait-im-shell .chat-input-area {
-    position: relative !important;
-    z-index: 25 !important;
-    flex: 0 0 auto !important;
-    flex-shrink: 0 !important;
-    margin-top: 0 !important;
+.room .chat-panel.kb-portrait-lock .chat-input-area {
     width: 100% !important;
     max-width: 100% !important;
     box-sizing: border-box !important;
-    padding: 8px 14px calc(12px + env(safe-area-inset-bottom, 0px)) !important;
-    background: #222326 !important;
-    border-top: 1px solid rgba(255, 255, 255, 0.08) !important;
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-    touch-action: none !important;
+    padding-bottom: 10px !important;
 }
-.room .chat-panel.portrait-im-shell .chat-input {
-    border-radius: 20px !important;
-    background: rgba(255, 255, 255, 0.08) !important;
-    border: 1px solid rgba(255, 255, 255, 0.11) !important;
-    padding: 9px 15px !important;
-    min-height: 40px;
-    font-size: 16px !important;
-    line-height: 1.35;
-}
-.room .chat-panel.portrait-im-shell .chat-send-btn {
-    border-radius: 999px !important;
-}
-.room .chat-panel.portrait-im-shell .chat-toolbar-btn,
-.room .chat-panel.portrait-im-shell .chat-toolbar .chat-file-btn {
-    border-radius: 999px;
-}
-.room .chat-panel.portrait-im-shell.kb-open .chat-input-area {
-    padding: 6px 14px 8px !important;
-    gap: 6px !important;
-}
-.room .chat-panel.portrait-im-shell.kb-open .chat-toolbar {
-    padding-top: 0 !important;
-    padding-bottom: 5px !important;
-    margin-bottom: 2px !important;
-}
-.room .chat-panel.portrait-im-shell .online-users-section {
+.room .chat-panel.kb-portrait-lock .online-users-section {
     display: none !important;
+}
+
+/* ====== v3.4.0 微信同款移动端聊天交互（iPhone Duo 竖屏/外屏/横屏 + iOS Safari 防漂移） ====== */
+:root {
+    --wx-panel-h: 270px;
+}
+
+.chat-panel {
+    overscroll-behavior: none;
+}
+.chat-messages {
+    overscroll-behavior-y: contain;
+    touch-action: pan-y;
+}
+
+/* 微信式表情面板内部结构（最近使用 + 宫格 + 右下角悬浮退格/发送双键） */
+.chat-emoji-panel {
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    padding: 0;
+    overflow: hidden;
+    max-height: 220px;
+}
+.chat-emoji-panel.hidden {
+    display: none !important;
+}
+.wx-emoji-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior-y: contain;
+    padding: 10px 10px 60px;
+    -webkit-tap-highlight-color: transparent;
+}
+.wx-emoji-section {
+    margin-bottom: 10px;
+}
+.wx-emoji-section:last-child {
+    margin-bottom: 0;
+}
+.wx-emoji-section-title {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--g-txt-2);
+    padding: 2px 4px 6px;
+    letter-spacing: 0.02em;
+    user-select: none;
+}
+.wx-emoji-grid {
+    display: grid;
+    grid-template-columns: repeat(10, 1fr);
+    gap: 2px;
+}
+.wx-emoji-grid .emoji-cell {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 36px;
+    font-size: 22px;
+    padding: 0;
+    border-radius: 8px;
+    transition: transform 0.1s ease, background 0.12s ease;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+}
+.wx-emoji-grid .emoji-cell:active {
+    transform: scale(0.84);
+    background: rgba(255, 255, 255, 0.14);
+}
+.wx-emoji-floating-actions {
+    position: absolute;
+    right: 12px;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    z-index: 5;
+    padding: 4px;
+    border-radius: 12px;
+    background: rgba(24, 25, 28, 0.88);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+}
+.wx-emoji-backspace-btn,
+.wx-emoji-send-btn {
+    height: 38px;
+    border-radius: 9px;
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.1s ease, background 0.15s ease, opacity 0.15s ease, color 0.15s ease;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+}
+.wx-emoji-backspace-btn {
+    width: 48px;
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--g-txt-0);
+}
+.wx-emoji-backspace-btn:active {
+    transform: scale(0.92);
+    background: rgba(255, 255, 255, 0.16);
+}
+.wx-emoji-backspace-btn.is-empty {
+    opacity: 0.42;
+}
+.wx-emoji-send-btn {
+    min-width: 60px;
+    padding: 0 14px;
+    background: #f0f1f3;
+    color: #18191c;
+    border-color: transparent;
+}
+.wx-emoji-send-btn:active {
+    transform: scale(0.94);
+}
+.wx-emoji-send-btn.is-empty {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--g-txt-2);
+    border-color: rgba(255, 255, 255, 0.06);
+}
+
+/* 移动端（含 iPhone Duo 竖屏/外屏/横屏）：表情/扩展面板落在输入框正下方（与系统键盘共享槽位） */
+@media (max-width: 1024px) {
+    .chat-header,
+    .chat-toolbar {
+        touch-action: none;
+    }
+    .chat-input-area .chat-scheduled-bar {
+        order: 1;
+    }
+    .chat-input-area .chat-preview-area {
+        order: 2;
+    }
+    .chat-input-area .chat-at-panel {
+        order: 3;
+    }
+    .chat-input-area .chat-input,
+    .chat-input-area .chat-send-btn {
+        order: 4;
+    }
+    .chat-input-area .chat-toolbar {
+        order: 5;
+    }
+    /* 微信键盘槽位：表情面板置于输入栏和工具栏正下方，与软键盘等高无缝衔接 */
+    .chat-input-area .chat-emoji-panel {
+        order: 10;
+        width: 100%;
+        height: calc(var(--wx-panel-h, 270px) + env(safe-area-inset-bottom, 0px));
+        min-height: 220px;
+        max-height: calc(52dvh);
+        margin: 8px 0 0 0;
+        border-radius: 14px 14px 0 0;
+        border-left: none;
+        border-right: none;
+        border-bottom: none;
+        background: #18191c;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+        animation: wxPanelSlideIn 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .chat-input-area .chat-schedule-panel,
+    .chat-input-area .chat-format-panel {
+        order: 10;
+        margin: 8px 0 0 0;
+    }
+    .chat-input-area .wx-emoji-grid {
+        grid-template-columns: repeat(7, 1fr);
+        gap: 4px;
+    }
+    .chat-input-area .wx-emoji-grid .emoji-cell {
+        height: 44px;
+        font-size: 26px;
+    }
+    .chat-input-area .wx-emoji-scroll {
+        padding: 12px 10px calc(68px + env(safe-area-inset-bottom, 0px));
+    }
+    /* 软键盘打开态：去掉输入栏底部 Home Bar 留白，紧贴软键盘顶沿 */
+    .room .chat-panel.wx-kb-open .chat-input-area {
+        padding-bottom: 8px !important;
+    }
+    /* 微信表情抽屉打开态：统一输入栏左右内边距 14px，让表情托盘精确全宽贴底，Home Bar 安全区由托盘内部吸收 */
+    .room .chat-panel.wx-emoji-open .chat-input-area {
+        padding-left: 14px !important;
+        padding-right: 14px !important;
+        padding-bottom: 0 !important;
+    }
+    .room .chat-panel.wx-emoji-open .chat-emoji-panel {
+        margin-left: -14px;
+        margin-right: -14px;
+        width: calc(100% + 28px);
+        max-width: none;
+        border-radius: 0;
+    }
+    /* 表情态笑脸→键盘按钮高亮反馈 */
+    #toolbarEmojiBtn[data-wx-mode="keyboard"] {
+        background: rgba(255, 255, 255, 0.16);
+        color: #ffffff;
+        border-color: rgba(255, 255, 255, 0.18);
+    }
+    /* 微信 Duo 竖屏视觉精修：居中标题、胶囊输入框、圆润气泡层级 */
+    .room .chat-panel.mobile-expanded .chat-header {
+        position: relative;
+        min-height: 52px;
+    }
+    .room .chat-panel.mobile-expanded .chat-header .chat-title {
+        position: absolute;
+        left: 50%;
+        transform: translateX(-50%);
+        font-size: 17px;
+        font-weight: 600;
+        letter-spacing: 0.2px;
+        color: #f4f5f7;
+        pointer-events: none;
+        white-space: nowrap;
+    }
+    .room .chat-panel.mobile-expanded .chat-input {
+        border-radius: 20px;
+        padding: 9px 15px;
+    }
+    .room .chat-panel.mobile-expanded .chat-send-btn,
+    .room .chat-panel.mobile-expanded .chat-toolbar-btn,
+    .room .chat-panel.mobile-expanded .chat-toolbar .chat-file-btn {
+        border-radius: 999px;
+    }
+    .room .chat-panel.mobile-expanded .chat-message.other .chat-message-content {
+        border-radius: 4px 16px 16px 16px;
+    }
+    .room .chat-panel.mobile-expanded .chat-message.self .chat-message-content {
+        border-radius: 16px 4px 16px 16px;
+    }
+}
+
+/* iPhone Duo 展开竖屏（669px 宽）：微信 8 列大触控表情格 */
+.room[data-duo-screen="duo-inner-portrait"] .wx-emoji-grid {
+    grid-template-columns: repeat(8, 1fr);
+    gap: 6px;
+}
+.room[data-duo-screen="duo-inner-portrait"] .wx-emoji-grid .emoji-cell {
+    height: 46px;
+    font-size: 28px;
+}
+
+/* iPhone Duo 外屏横 / 超矮横屏抽屉：表情托盘高度自适应不撑破视口 */
+.room[data-duo-screen="duo-outer-landscape"] .chat-input-area .chat-emoji-panel,
+.room[data-duo-screen="phone-landscape"] .chat-input-area .chat-emoji-panel {
+    height: 136px;
+    min-height: 112px;
+    max-height: 40dvh;
+}
+.room[data-duo-screen="duo-outer-landscape"] .wx-emoji-grid .emoji-cell,
+.room[data-duo-screen="phone-landscape"] .wx-emoji-grid .emoji-cell {
+    height: 36px;
+    font-size: 21px;
+}
+.room[data-duo-screen="duo-inner-landscape"] .chat-input-area .chat-emoji-panel {
+    height: 210px;
+    min-height: 180px;
+    max-height: 46dvh;
+}
+
+@keyframes wxPanelSlideIn {
+    from {
+        opacity: 0.65;
+        transform: translateY(14px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
 }
 
 /* ====== iOS 隐藏无效的「横竖屏切换」按钮并收拢共享画面顶部按钮间距 ====== */
