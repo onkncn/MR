@@ -8,7 +8,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="语音频道">
     <title>语音频道</title>
-    <link rel="stylesheet" href="style.css?v=4228348b">
+    <link rel="stylesheet" href="style.css?v=aeef468b">
 </head>
 <body>
     <div id="lobby" class="lobby">
@@ -99,6 +99,14 @@
                     </svg>
                     <div class="channel-name-wrapper">
                         <span id="currentChannelName" class="channel-name-display">选择一个频道</span>
+                        <button id="pullUserBtn" class="rename-btn pull-user-btn" title="拉人进频道">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                                <circle cx="8.5" cy="7" r="4"></circle>
+                                <line x1="20" y1="8" x2="20" y2="14"></line>
+                                <line x1="23" y1="11" x2="17" y2="11"></line>
+                            </svg>
+                        </button>
                         <button id="inviteBtn" class="rename-btn" title="生成邀请链接">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                 <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
@@ -109,6 +117,12 @@
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                 <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
                                 <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+                            </svg>
+                        </button>
+                        <button id="leaveChannelBtn" class="rename-btn leave-channel-btn" title="退出频道">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"></path>
+                                <line x1="23" y1="1" x2="1" y2="23"></line>
                             </svg>
                         </button>
                     </div>
@@ -298,12 +312,22 @@
                         <path d="M12 8v8M8 12h8"></path>
                     </svg>
                 </button>
+                <button id="leaveChannelCtrlBtn" class="control-btn leave-channel-ctrl-btn" title="退出频道" aria-label="退出频道">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"></path>
+                        <line x1="23" y1="1" x2="1" y2="23"></line>
+                    </svg>
+                </button>
             </div>
         </div>
         
         <!-- M28: moreMenu 移出 .main-controls（避免 transform 祖先导致 fixed 定位错位，
              横屏胶囊 translateX(-50%) 使菜单相对胶囊定位 → 可能偏出视口"不在画布里"） -->
         <div id="moreMenu" class="more-menu">
+            <button class="more-menu-item" data-target="pullUserBtn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="8.5" cy="7" r="4"></circle><line x1="20" y1="8" x2="20" y2="14"></line><line x1="23" y1="11" x2="17" y2="11"></line></svg>
+                <span>拉人进频道</span>
+            </button>
             <button class="more-menu-item" data-target="toggleDenoiseBtn">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="10" x2="4" y2="14"></line><line x1="8" y1="7" x2="8" y2="17"></line><line x1="12" y1="5" x2="12" y2="19"></line><line x1="16" y1="9" x2="16" y2="15"></line><path d="M19 3l.8 2.2L22 6l-2.2.8L19 9l-.8-2.2L16 6l2.2-.8L19 3z"></path></svg>
                 <span>AI降噪</span>
@@ -321,6 +345,10 @@
             <button class="more-menu-item" data-target="toggleOrientationBtn">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="2" width="16" height="20" rx="2" ry="2" transform="rotate(0 12 12)"></rect><path d="M12 8v8M8 12h8"></path></svg>
                 <span>横竖屏切换</span>
+            </button>
+            <button class="more-menu-item danger" data-target="leaveChannelBtn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"></path><line x1="23" y1="1" x2="1" y2="23"></line></svg>
+                <span>退出频道</span>
             </button>
         </div>
         
@@ -361,12 +389,15 @@
                 <div class="mobile-members-sheet" id="mobileMembersSheet">
                     <div class="mobile-members-header">
                         <span>频道成员</span>
-                        <button id="mobileMembersCloseBtn" class="chat-toggle-btn" title="关闭">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                <line x1="18" y1="6" x2="6" y2="18"></line>
-                                <line x1="6" y1="6" x2="18" y2="18"></line>
-                            </svg>
-                        </button>
+                        <div class="mobile-members-header-actions">
+                            <button id="mobileMembersPullBtn" class="mobile-members-pull-btn" type="button">+ 拉人</button>
+                            <button id="mobileMembersCloseBtn" class="chat-toggle-btn" title="关闭">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <line x1="18" y1="6" x2="6" y2="18"></line>
+                                    <line x1="6" y1="6" x2="18" y2="18"></line>
+                                </svg>
+                            </button>
+                        </div>
                     </div>
                     <div class="mobile-members-list" id="mobileMembersList"></div>
                 </div>
@@ -644,6 +675,28 @@
             </div>
         </div>
     </div>
+    <!-- v3.3.0: 在频道里拉人弹窗 -->
+    <div id="pullUserModal" class="modal hidden">
+        <div class="modal-content pull-user-modal-content">
+            <div class="modal-header">
+                <h3>拉人进「<span id="pullUserChannelName">频道</span>」</h3>
+                <button id="closePullUserModal" class="close-btn" type="button">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+            <div class="modal-body pull-user-modal-body">
+                <div id="pullUserList" class="pull-user-list"></div>
+            </div>
+            <div class="modal-footer">
+                <button id="pullCopyInviteBtn" class="btn-secondary" type="button">生成邀请链接</button>
+                <button id="cancelPullUserBtn" class="btn-primary" type="button">完成</button>
+            </div>
+        </div>
+    </div>
+
     <!-- v3.2.0: 直接语音呼叫/来电毛玻璃弹窗 -->
     <div id="directCallModal" class="modal direct-call-modal hidden">
         <div class="modal-content direct-call-card">
@@ -671,8 +724,8 @@
     </div>
 
     <script src="/socket.io/socket.io.js"></script>
-    <script src="app.js?v=419eb2b3"></script>
+    <script src="app.js?v=9c3591b2"></script>
     <!-- M30: 版本角标 — 方便确认手机加载的版本（排查缓存问题） -->
-    <div id="appVersionTag" style="position:fixed;right:calc(env(safe-area-inset-right, 0px) + 8px);bottom:calc(env(safe-area-inset-bottom, 0px) + 100px);font-size:10px;color:rgba(255,255,255,0.4);background:rgba(0,0,0,0.35);padding:2px 7px;border-radius:4px;z-index:400;pointer-events:none;font-family:monospace;">v3.2.0</div>
+    <div id="appVersionTag" style="position:fixed;right:calc(env(safe-area-inset-right, 0px) + 8px);bottom:calc(env(safe-area-inset-bottom, 0px) + 100px);font-size:10px;color:rgba(255,255,255,0.4);background:rgba(0,0,0,0.35);padding:2px 7px;border-radius:4px;z-index:400;pointer-events:none;font-family:monospace;">v3.3.0</div>
 </body>
 </html>

@@ -6388,6 +6388,137 @@ body {
     display: none !important;
 }
 
+/* ====== v3.3.0 退出频道 + 频道内拉人 UI 样式 ====== */
+.room.no-channel #pullUserBtn,
+.room.no-channel #inviteBtn,
+.room.no-channel #renameBtn,
+.room.no-channel #leaveChannelBtn,
+.room.no-channel #leaveChannelCtrlBtn {
+    display: none !important;
+}
+
+.pull-user-btn {
+    color: #4ade80 !important;
+    background: rgba(74, 222, 128, 0.12) !important;
+    border-color: rgba(74, 222, 128, 0.28) !important;
+}
+.pull-user-btn:active {
+    background: rgba(74, 222, 128, 0.24) !important;
+}
+
+.leave-channel-btn {
+    color: #f87171 !important;
+    background: rgba(248, 113, 113, 0.12) !important;
+    border-color: rgba(248, 113, 113, 0.28) !important;
+}
+.leave-channel-btn:active {
+    background: rgba(248, 113, 113, 0.24) !important;
+}
+
+.leave-channel-ctrl-btn {
+    background: rgba(248, 113, 113, 0.16) !important;
+    color: #f87171 !important;
+}
+@media (hover: hover) and (pointer: fine) {
+    .pull-user-btn:hover {
+        background: rgba(74, 222, 128, 0.22) !important;
+        color: #86efac !important;
+    }
+    .leave-channel-btn:hover,
+    .leave-channel-ctrl-btn:hover {
+        background: rgba(248, 113, 113, 0.26) !important;
+        color: #fca5a5 !important;
+    }
+}
+/* 移动端/Duo 胶囊保持精简 5 钮，退出频道通过顶栏圆钮或「更多」菜单直达 */
+@media (max-width: 1024px) {
+    .leave-channel-ctrl-btn {
+        display: none !important;
+    }
+}
+
+.more-menu-item.danger {
+    color: #f87171;
+    background: rgba(248, 113, 113, 0.10);
+}
+.more-menu-item.danger:active {
+    background: rgba(248, 113, 113, 0.22);
+}
+
+.mobile-members-header-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+.mobile-members-pull-btn {
+    padding: 5px 11px;
+    border-radius: 999px;
+    border: 1px solid rgba(74, 222, 128, 0.35);
+    background: rgba(74, 222, 128, 0.14);
+    color: #4ade80;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+.mobile-members-pull-btn:active {
+    transform: scale(0.95);
+    background: rgba(74, 222, 128, 0.26);
+}
+
+/* 频道内拉人弹窗 */
+.pull-user-modal-content {
+    max-width: 400px;
+}
+.pull-user-modal-body {
+    padding: 14px 18px;
+}
+.pull-user-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: min(48dvh, 300px);
+    overflow-y: auto;
+}
+.pull-user-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 10px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.pull-user-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.pull-user-name {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--g-txt-0);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.pull-user-status {
+    font-size: 11px;
+    color: var(--g-txt-2);
+}
+.pull-user-status.idle {
+    color: #4ade80;
+}
+.pull-user-empty {
+    padding: 22px 12px;
+    text-align: center;
+    font-size: 13px;
+    color: var(--g-txt-1);
+    line-height: 1.6;
+}
+
 /* ====== iOS 隐藏无效的「横竖屏切换」按钮并收拢共享画面顶部按钮间距 ====== */
 html.ios-device #toggleOrientationBtn,
 html.ios-device .orientation-btn,

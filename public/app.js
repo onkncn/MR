@@ -3440,6 +3440,7 @@ function updateOnlineUserList() {
     onlineUsersList.innerHTML = '';
     onlineUsersList.appendChild(fragment);
     renderIdleOnlineUsers();
+    if (typeof renderPullUserList === 'function') renderPullUserList();
 }
 
 // ====== v3.2.0: 均不在频道中时的「直接语音拉对方」 ======
@@ -3566,19 +3567,31 @@ function stopDirectCallRingtone() {
     }
 }
 
-function openDirectCallModal(role, peerName, callId) {
-    activeDirectCall = { callId, role, peerName };
+function openDirectCallModal(role, peerName, callId, meta = {}) {
+    const mode = meta.mode || 'create';
+    const channelName = meta.channelName || '';
+    activeDirectCall = { callId, role, peerName, mode, channelId: meta.channelId || null, channelName };
     if (!directCallModal) return;
     if (directCallAvatar) directCallAvatar.textContent = (peerName || 'U').charAt(0).toUpperCase();
+    const acceptLabel = directCallAcceptBtn?.querySelector('span');
+    const cancelLabel = directCallCancelBtn?.querySelector('span');
     if (role === 'caller') {
-        if (directCallTitle) directCallTitle.textContent = `正在呼叫 ${peerName}…`;
-        if (directCallSub) directCallSub.textContent = '等待对方接听，接通后自动创建频道进入语音';
+        if (directCallTitle) directCallTitle.textContent = mode === 'pull' ? `正在拉 ${peerName} 加入…` : `正在呼叫 ${peerName}…`;
+        if (directCallSub) directCallSub.textContent = mode === 'pull'
+            ? `等待对方接受邀请进入「${channelName}」`
+            : '等待对方接听，接通后自动创建频道进入语音';
+        if (cancelLabel) cancelLabel.textContent = mode === 'pull' ? '取消邀请' : '取消呼叫';
         if (directCallCancelBtn) directCallCancelBtn.classList.remove('hidden');
         if (directCallAcceptBtn) directCallAcceptBtn.classList.add('hidden');
         if (directCallRejectBtn) directCallRejectBtn.classList.add('hidden');
     } else {
-        if (directCallTitle) directCallTitle.textContent = `${peerName} 邀请你语音通话`;
-        if (directCallSub) directCallSub.textContent = '接听后将自动新建语音频道并进入通话';
+        if (directCallTitle) directCallTitle.textContent = mode === 'pull'
+            ? `${peerName} 拉你加入频道`
+            : `${peerName} 邀请你语音通话`;
+        if (directCallSub) directCallSub.textContent = mode === 'pull'
+            ? `频道「${channelName}」· 接受后自动加入并开启语音`
+            : '接听后将自动新建语音频道并进入通话';
+        if (acceptLabel) acceptLabel.textContent = mode === 'pull' ? '加入频道' : '接听';
         if (directCallAcceptBtn) directCallAcceptBtn.classList.remove('hidden');
         if (directCallRejectBtn) directCallRejectBtn.classList.remove('hidden');
         if (directCallCancelBtn) directCallCancelBtn.classList.add('hidden');
@@ -3596,12 +3609,155 @@ function closeDirectCallModal() {
 function startDirectVoiceCall(targetUser) {
     if (!userName) return;
     if (currentChannel) {
-        showChatToast('你当前已在频道中，请先离开频道再直接语音呼叫', 'error');
+        showChatToast('你当前已在频道中，请点击顶栏「拉人」邀请对方加入当前频道', 'info');
         return;
     }
     if (!targetUser || targetUser === userName) return;
     socket.emit('direct-call-request', { targetUser });
 }
+
+// ====== v3.3.0: 在频道里拉人进当前频道 + 退出频道入口 ======
+const pullUserBtn = document.getElementById('pullUserBtn');
+const leaveChannelBtn = document.getElementById('leaveChannelBtn');
+const leaveChannelCtrlBtn = document.getElementById('leaveChannelCtrlBtn');
+const mobileMembersPullBtn = document.getElementById('mobileMembersPullBtn');
+const pullUserModal = document.getElementById('pullUserModal');
+const pullUserChannelNameEl = document.getElementById('pullUserChannelName');
+const pullUserListEl = document.getElementById('pullUserList');
+const closePullUserModalBtn = document.getElementById('closePullUserModal');
+const cancelPullUserBtn = document.getElementById('cancelPullUserBtn');
+const pullCopyInviteBtn = document.getElementById('pullCopyInviteBtn');
+
+function closePullUserModal() {
+    if (pullUserModal) pullUserModal.classList.add('hidden');
+}
+
+function renderPullUserList() {
+    if (!pullUserModal || pullUserModal.classList.contains('hidden') || !pullUserListEl) return;
+    if (!currentChannel) {
+        closePullUserModal();
+        return;
+    }
+    if (pullUserChannelNameEl) pullUserChannelNameEl.textContent = currentChannel.name;
+
+    const candidates = [];
+    const curUsers = new Set(Array.isArray(currentChannel.users) ? currentChannel.users : []);
+    curUsers.add(userName);
+    participants.forEach((_, n) => curUsers.add(n));
+
+    globalOnlineUsers.forEach((data, name) => {
+        if (!name || curUsers.has(name)) return;
+        const otherCh = getUserChannel(name);
+        candidates.push({
+            name,
+            idle: !otherCh,
+            otherChannelName: otherCh ? otherCh.name : ''
+        });
+    });
+
+    candidates.sort((a, b) => {
+        if (a.idle !== b.idle) return a.idle ? -1 : 1;
+        return a.name.localeCompare(b.name);
+    });
+
+    if (candidates.length === 0) {
+        pullUserListEl.innerHTML = '<div class="pull-user-empty">当前没有其他在线用户可拉入<br>你也可以点左下角「生成邀请链接」发给朋友</div>';
+        return;
+    }
+
+    const frag = document.createDocumentFragment();
+    candidates.forEach(({ name, idle, otherChannelName }) => {
+        const row = document.createElement('div');
+        row.className = 'pull-user-item';
+        row.dataset.pullUser = name;
+
+        const av = document.createElement('div');
+        av.className = 'idle-online-avatar';
+        av.textContent = name.charAt(0).toUpperCase();
+
+        const info = document.createElement('div');
+        info.className = 'pull-user-info';
+        const nm = document.createElement('span');
+        nm.className = 'pull-user-name';
+        nm.textContent = name;
+        const st = document.createElement('span');
+        st.className = 'pull-user-status' + (idle ? ' idle' : '');
+        st.textContent = idle ? '空闲在线' : `在「${otherChannelName}」中`;
+        info.appendChild(nm);
+        info.appendChild(st);
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'idle-call-btn';
+        btn.dataset.pullTarget = name;
+        btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path></svg><span>拉进频道</span>';
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            pullUserToChannel(name);
+        });
+
+        row.appendChild(av);
+        row.appendChild(info);
+        row.appendChild(btn);
+        frag.appendChild(row);
+    });
+
+    pullUserListEl.innerHTML = '';
+    pullUserListEl.appendChild(frag);
+}
+
+function openPullUserModal() {
+    if (!currentChannel) {
+        showChatToast('请先加入频道后再拉人', 'error');
+        return;
+    }
+    if (typeof window.__closeMoreMenu === 'function') window.__closeMoreMenu();
+    closeMobileMembersPanel();
+    if (pullUserModal) {
+        pullUserModal.classList.remove('hidden');
+        renderPullUserList();
+    }
+}
+
+function pullUserToChannel(targetUser) {
+    if (!currentChannel || !targetUser || targetUser === userName) return;
+    closePullUserModal();
+    socket.emit('channel-pull-request', { targetUser, channelId: currentChannel.id });
+}
+
+if (pullUserBtn) {
+    pullUserBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openPullUserModal();
+    });
+}
+if (mobileMembersPullBtn) {
+    mobileMembersPullBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openPullUserModal();
+    });
+}
+if (closePullUserModalBtn) closePullUserModalBtn.addEventListener('click', closePullUserModal);
+if (cancelPullUserBtn) cancelPullUserBtn.addEventListener('click', closePullUserModal);
+if (pullUserModal) {
+    pullUserModal.addEventListener('click', (e) => {
+        if (e.target === pullUserModal) closePullUserModal();
+    });
+}
+if (pullCopyInviteBtn) {
+    pullCopyInviteBtn.addEventListener('click', () => {
+        closePullUserModal();
+        if (inviteBtn) inviteBtn.click();
+    });
+}
+
+function handleUserLeaveChannel(e) {
+    if (e) e.stopPropagation();
+    if (!currentChannel) return;
+    leaveChannel({ notify: true });
+}
+if (leaveChannelBtn) leaveChannelBtn.addEventListener('click', handleUserLeaveChannel);
+if (leaveChannelCtrlBtn) leaveChannelCtrlBtn.addEventListener('click', handleUserLeaveChannel);
 
 if (directCallCancelBtn) {
     directCallCancelBtn.addEventListener('click', () => {
@@ -3630,19 +3786,28 @@ if (directCallAcceptBtn) {
 
 socket.on('direct-call-outgoing', (data) => {
     if (!data || !data.callId) return;
-    openDirectCallModal('caller', data.targetUser, data.callId);
+    openDirectCallModal('caller', data.targetUser, data.callId, {
+        mode: data.mode || 'create',
+        channelId: data.channelId,
+        channelName: data.channelName || ''
+    });
 });
 
 socket.on('direct-call-incoming', (data) => {
     if (!data || !data.callId) return;
-    openDirectCallModal('callee', data.fromUser, data.callId);
-    notifyMentioned(data.fromUser, '邀请你语音通话');
+    openDirectCallModal('callee', data.fromUser, data.callId, {
+        mode: data.mode || 'create',
+        channelId: data.channelId,
+        channelName: data.channelName || ''
+    });
+    notifyMentioned(data.fromUser, data.mode === 'pull' ? `拉你加入频道「${data.channelName || ''}」` : '邀请你语音通话');
 });
 
 socket.on('direct-call-ended', (data) => {
     closeDirectCallModal();
     if (data && data.message) {
-        showChatToast(data.message, data.reason === 'rejected' || data.reason === 'timeout' ? 'error' : 'info', 2800);
+        const kind = data.reason === 'accepted' ? 'ok' : (data.reason === 'rejected' || data.reason === 'timeout' ? 'error' : 'info');
+        showChatToast(data.message, kind, 2800);
     }
 });
 
@@ -3659,8 +3824,11 @@ socket.on('direct-call-accepted', async (data) => {
         channelList.push(ch);
         updateChannelList();
     }
-    showChatToast(`已接通语音，自动进入「${ch.name}」`, 'ok', 2800);
-    await joinChannel(ch, { autoEnableMic: data.autoOpenMic !== false });
+    showChatToast(data.mode === 'pull' ? `正在加入频道「${ch.name}」` : `已接通语音，自动进入「${ch.name}」`, 'ok', 2800);
+    await joinChannel(ch, {
+        autoEnableMic: data.autoOpenMic !== false,
+        bypassPassword: Boolean(data.bypassPassword)
+    });
 });
 
 function showScreenShare(userId) {
@@ -4015,6 +4183,7 @@ async function joinChannel(channel, opts = {}) {
     if (joiningChannel) return;
     joiningChannel = true;
     closeDirectCallModal();
+    closePullUserModal();
 
     // BUGFIX: C2/M6 手动加入频道时清除 pendingJoinChannel
     pendingJoinChannel = null;
@@ -4034,9 +4203,9 @@ async function joinChannel(channel, opts = {}) {
         audioEnabled = shouldAutoMic;
         audioTrack = null;
 
-        // BUGFIX: L5/C5 密码保护频道用模态框替代 prompt()（iOS Safari 兼容）
+        // BUGFIX: L5/C5 密码保护频道用模态框替代 prompt()（受频道内拉人邀请 bypassPassword 时免输密码）
         let password = '';
-        if (channel.hasPassword) {
+        if (channel.hasPassword && !opts.bypassPassword) {
             password = await showPasswordModal(channel.name);
             if (password === null) {
                 document.body.style.cursor = '';
@@ -4141,17 +4310,25 @@ function clearChatMessages() {
     }
 }
 
-async function leaveChannel() {
+async function leaveChannel(opts = {}) {
     if (!currentChannel) return;
+    const prevChannelName = currentChannel.name;
 
     // RC (v2.67): 离开频道前重置远程控制状态（服务端会在 leave 时清理会话）
     rcResetAll();
+    closePullUserModal();
+    closeDirectCallModal();
+    if (typeof window.__closeMoreMenu === 'function') window.__closeMoreMenu();
+    collapseMobileChat();
+    closeMobileMembersPanel();
 
     if (screenSharing) {
         await stopScreenShare();
     }
 
     cleanupAllMedia();
+    audioEnabled = false;
+    audioTrack = null;
 
     socket.emit('leave-channel');
 
@@ -4160,14 +4337,15 @@ async function leaveChannel() {
     remoteScreenVideo.srcObject = null;
     showScreenShare(null);
 
-    // 退出聊天全屏模式
-    room.classList.remove('chat-only');
+    // 退出聊天全屏 / 共享舞台 / Duo 分屏模式
+    room.classList.remove('chat-only', 'mobile-share-stage', 'hud-hidden', 'duo-portrait-chat-split');
     if (toggleChatExpandBtn) toggleChatExpandBtn.classList.remove('active');
 
-    // M43: 离开频道后隐藏工具栏并清理面板状态（v2.38）
+    // M43: 离开频道后隐藏工具栏并清理面板状态与频道消息（v2.38 + v3.3.0）
     chatToolbar.classList.add('hidden');
     closeChatPanels();
     scheduledMessage = null;
+    clearChatMessages();
 
     // 重置按钮状态
     updateAudioButtons();
@@ -4177,6 +4355,10 @@ async function leaveChannel() {
     currentChannelName.textContent = '选择一个频道';
     updateParticipantsDisplay();
     updateChannelList();
+
+    if (opts && opts.notify) {
+        showChatToast(`已退出频道「${prevChannelName}」`, 'info', 2200);
+    }
 }
 
 function createChannel() {
