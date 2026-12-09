@@ -2113,12 +2113,11 @@ body {
 }
 
 @supports (-webkit-touch-callout: none) {
-    /* 严禁对 .main-content 施加 -webkit-overflow-scrolling: touch：
-       会触发 iOS WebKit 独立合成滚动层，破坏子元素 position:fixed（.main-controls）的触摸命中测试 */
+    /* 严禁对 .main-content / .chat-messages 施加 -webkit-overflow-scrolling: touch：
+       会触发 iOS WebKit 独立合成滚动层，破坏子元素 position:fixed 命中测试及键盘收缩重绘 */
     .sidebar-left,
     .participants-list,
-    .channel-list-container,
-    .chat-messages {
+    .channel-list-container {
         -webkit-overflow-scrolling: touch;
     }
     
@@ -2194,6 +2193,8 @@ body {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex: 0 0 auto;
+    flex-shrink: 0;
 }
 
 .chat-title {
@@ -2593,6 +2594,8 @@ body {
     border-top: 1px solid #202225;
     margin-top: auto;
     flex-wrap: wrap;
+    flex: 0 0 auto;
+    flex-shrink: 0;
 }
 
 /* M43: 输入框工具栏（v2.38）— 仿飞书输入框 */
@@ -3446,6 +3449,7 @@ body {
         left: 0;
         right: 0;
         width: 100%;
+        max-width: none;
         height: 60vh;
         min-height: 320px;
         max-height: 80vh;
@@ -3500,6 +3504,7 @@ body {
         right: 0;
         bottom: 0;
         width: 100%;
+        max-width: none;
         height: 100%;
         max-height: 100vh;
         min-height: 100vh;
@@ -6517,6 +6522,110 @@ body {
     font-size: 13px;
     color: var(--g-txt-1);
     line-height: 1.6;
+}
+
+/* ====== v3.4.0 标准移动端 IM 三段式聊天壳（顶栏绝对固定 · 中部独立滚动 · 弹键盘自动收拢工具栏） ======
+   参考微信 / 飞书 / iMessage：
+   1. 竖屏打开聊天即进入标准三段式全屏壳（.portrait-im-shell），顶栏从始至终钉死在视口最上方 0 位移；
+   2. 键盘弹出时由 JS 冻结 Duo 形态并挂上 .kb-open，保持 100% 宽度不误触发横屏 280px 抽屉，
+      同时自动隐藏下方 .chat-toolbar 缩成紧凑单行输入栏，最大化历史消息可视空间；
+   3. 收起键盘（含轻点消息区空白处）后自动恢复完整两行输入栏与工具栏。 */
+html.chat-im-open,
+html.chat-im-open body {
+    overflow: hidden !important;
+    overscroll-behavior: none !important;
+}
+.room .chat-panel.mobile-expanded.portrait-im-shell,
+.room .chat-panel.mobile-fullscreen.portrait-im-shell {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    right: auto !important;
+    bottom: auto !important;
+    width: 100% !important;
+    min-width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    transform: translate3d(var(--kb-offset-x, 0px), var(--kb-offset-y, 0px), 0) !important;
+    will-change: transform;
+    transition: none !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
+    display: flex !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
+    overscroll-behavior: none !important;
+    touch-action: none !important;
+    background: #1c1d20 !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    z-index: 520 !important;
+}
+/* ① 固定顶栏：弹键盘前后样式、高度、padding 完全一致，零跳动、不可压缩、不可拖拽 */
+.room .chat-panel.portrait-im-shell .chat-header {
+    position: relative !important;
+    z-index: 30 !important;
+    flex: 0 0 auto !important;
+    flex-shrink: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px 12px !important;
+    box-sizing: border-box !important;
+    background: #222326 !important;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.10) !important;
+    touch-action: none !important;
+}
+/* ② 中部唯一可滚动历史消息区 */
+.room .chat-panel.portrait-im-shell .chat-messages {
+    position: relative !important;
+    z-index: 1 !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    flex: 1 1 0% !important;
+    min-height: 0 !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain !important;
+    touch-action: pan-y !important;
+    box-sizing: border-box !important;
+    padding: 12px 16px !important;
+}
+.room .chat-panel.portrait-im-shell .chat-message {
+    max-width: 78% !important;
+    min-width: 0 !important;
+}
+/* ③ 底部输入区：收起键盘时完整两行（含工具栏）；弹起键盘（.kb-open）时隐藏工具栏并收紧为单行 */
+.room .chat-panel.portrait-im-shell .chat-input-area {
+    position: relative !important;
+    z-index: 25 !important;
+    flex: 0 0 auto !important;
+    flex-shrink: 0 !important;
+    margin-top: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+    padding: 10px 14px calc(12px + env(safe-area-inset-bottom, 0px)) !important;
+    background: #222326 !important;
+    border-top: 1px solid rgba(255, 255, 255, 0.10) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    touch-action: none !important;
+}
+.room .chat-panel.portrait-im-shell.kb-open .chat-input-area {
+    padding: 8px 12px 8px !important;
+    gap: 8px !important;
+}
+.room .chat-panel.portrait-im-shell.kb-open .chat-toolbar {
+    display: none !important;
+}
+.room .chat-panel.portrait-im-shell.kb-open .chat-emoji-panel {
+    display: none !important;
+}
+.room .chat-panel.portrait-im-shell .online-users-section {
+    display: none !important;
 }
 
 /* ====== iOS 隐藏无效的「横竖屏切换」按钮并收拢共享画面顶部按钮间距 ====== */
