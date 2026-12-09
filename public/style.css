@@ -3717,19 +3717,19 @@ body {
         font-size: 14px;
     }
     
-    /* M49: 移动端工具栏移到输入框下方 — 同步把分隔线改到工具栏顶部，去掉悬空的底部 border-bottom */
+    /* v3.4.1: 移动端工具栏统一放在输入框上方且常驻显示，分隔线位于工具栏底部 */
+    .chat-input-area .chat-toolbar {
+        order: 1;
+        border-top: none;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        padding-top: 0;
+        padding-bottom: 6px;
+        margin-top: 0;
+        margin-bottom: 4px;
+    }
     .chat-input-area .chat-input,
     .chat-input-area .chat-send-btn {
         order: 4;
-    }
-    .chat-input-area .chat-toolbar {
-        order: 5;
-        border-bottom: none;
-        border-top: 1px solid rgba(255, 255, 255, 0.06);
-        padding-top: 6px;
-        padding-bottom: 0;
-        margin-top: 4px;
-        margin-bottom: 0;
     }
     
     .chat-file-btn,
@@ -5368,7 +5368,8 @@ body {
 }
 .room[data-duo-screen="duo-inner-portrait"] .chat-panel .chat-toolbar {
   gap: 8px;
-  padding-top: 8px;
+  padding-top: 0;
+  padding-bottom: 8px;
 }
 .room[data-duo-screen="duo-inner-portrait"] .chat-panel .chat-toolbar-btn,
 .room[data-duo-screen="duo-inner-portrait"] .chat-panel .chat-toolbar .chat-file-btn {
@@ -6563,7 +6564,7 @@ html.chat-im-open body {
     -webkit-backdrop-filter: none !important;
     z-index: 520 !important;
 }
-/* ① 固定顶栏：弹键盘前后样式、高度、padding 完全一致，零跳动、不可压缩、不可拖拽 */
+/* ① 固定顶栏（微信 iOS Duo 导航栏风格）：居中标题 + 左右圆形微磨砂按钮，弹键盘零跳动 */
 .room .chat-panel.portrait-im-shell .chat-header {
     position: relative !important;
     z-index: 30 !important;
@@ -6571,13 +6572,33 @@ html.chat-im-open body {
     flex-shrink: 0 !important;
     width: 100% !important;
     max-width: 100% !important;
-    padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px 12px !important;
+    min-height: 52px;
+    padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px 10px !important;
     box-sizing: border-box !important;
     background: #222326 !important;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.10) !important;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
     touch-action: none !important;
 }
-/* ② 中部唯一可滚动历史消息区 */
+.room .chat-panel.portrait-im-shell .chat-header .chat-title {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: 0.2px;
+    color: #f4f5f7;
+    pointer-events: none;
+    white-space: nowrap;
+}
+.room .chat-panel.portrait-im-shell .chat-header #chatCollapseBtn,
+.room .chat-panel.portrait-im-shell .chat-header #chatFullscreenToggleBtn,
+.room .chat-panel.portrait-im-shell .chat-header #mobileMembersBtn {
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    color: #eef0f3;
+}
+/* ② 中部唯一可滚动历史消息区（微信 Duo 气泡比例与清晰层级） */
 .room .chat-panel.portrait-im-shell .chat-messages {
     position: relative !important;
     z-index: 1 !important;
@@ -6591,13 +6612,33 @@ html.chat-im-open body {
     overscroll-behavior: contain !important;
     touch-action: pan-y !important;
     box-sizing: border-box !important;
-    padding: 12px 16px !important;
+    padding: 14px 18px !important;
+    gap: 14px !important;
 }
 .room .chat-panel.portrait-im-shell .chat-message {
     max-width: 78% !important;
     min-width: 0 !important;
 }
-/* ③ 底部输入区：收起键盘时完整两行（含工具栏）；弹起键盘（.kb-open）时隐藏工具栏并收紧为单行 */
+.room[data-duo-screen="duo-inner-portrait"] .chat-panel.portrait-im-shell .chat-message {
+    max-width: 72% !important;
+}
+.room .chat-panel.portrait-im-shell .chat-message-content {
+    padding: 10px 14px;
+    font-size: 15px;
+    line-height: 1.5;
+}
+.room .chat-panel.portrait-im-shell .chat-message.other .chat-message-content {
+    border-radius: 4px 16px 16px 16px;
+    background: rgba(255, 255, 255, 0.085);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+}
+.room .chat-panel.portrait-im-shell .chat-message.self .chat-message-content {
+    border-radius: 16px 4px 16px 16px;
+    background: rgba(88, 92, 102, 0.94);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: #f5f6f8;
+}
+/* ③ 底部输入区（微信 Duo 胶囊输入栏 + 常驻上方工具栏，弹键盘不隐藏） */
 .room .chat-panel.portrait-im-shell .chat-input-area {
     position: relative !important;
     z-index: 25 !important;
@@ -6607,22 +6648,37 @@ html.chat-im-open body {
     width: 100% !important;
     max-width: 100% !important;
     box-sizing: border-box !important;
-    padding: 10px 14px calc(12px + env(safe-area-inset-bottom, 0px)) !important;
+    padding: 8px 14px calc(12px + env(safe-area-inset-bottom, 0px)) !important;
     background: #222326 !important;
-    border-top: 1px solid rgba(255, 255, 255, 0.10) !important;
+    border-top: 1px solid rgba(255, 255, 255, 0.08) !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
     touch-action: none !important;
 }
+.room .chat-panel.portrait-im-shell .chat-input {
+    border-radius: 20px !important;
+    background: rgba(255, 255, 255, 0.08) !important;
+    border: 1px solid rgba(255, 255, 255, 0.11) !important;
+    padding: 9px 15px !important;
+    min-height: 40px;
+    font-size: 16px !important;
+    line-height: 1.35;
+}
+.room .chat-panel.portrait-im-shell .chat-send-btn {
+    border-radius: 999px !important;
+}
+.room .chat-panel.portrait-im-shell .chat-toolbar-btn,
+.room .chat-panel.portrait-im-shell .chat-toolbar .chat-file-btn {
+    border-radius: 999px;
+}
 .room .chat-panel.portrait-im-shell.kb-open .chat-input-area {
-    padding: 8px 12px 8px !important;
-    gap: 8px !important;
+    padding: 6px 14px 8px !important;
+    gap: 6px !important;
 }
 .room .chat-panel.portrait-im-shell.kb-open .chat-toolbar {
-    display: none !important;
-}
-.room .chat-panel.portrait-im-shell.kb-open .chat-emoji-panel {
-    display: none !important;
+    padding-top: 0 !important;
+    padding-bottom: 5px !important;
+    margin-bottom: 2px !important;
 }
 .room .chat-panel.portrait-im-shell .online-users-section {
     display: none !important;
