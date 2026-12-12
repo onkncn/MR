@@ -290,3 +290,41 @@ npm run test:nuke
 ### 9.4 用例与 FR 追溯（摘要）
 
 FR-01↔L1-1/2/11/12/21/28 · FR-02↔L1-3/4/10/18/19/19.5 · FR-03↔L1-5/6/25 · FR-04↔L1-7/27 · FR-05↔L1-20 · FR-06↔L1-22 · FR-07↔L1-24.5 · FR-08↔L1-23 · FR-09↔TC-MAN-07 · FR-10↔TC-MOB-04 · FR-11↔L1-13/14 + L2 + TC-MAN-01~03 · FR-12↔L1-15 + TC-MAN-04 · FR-13↔L1-24 + TC-MAN-06 · FR-14↔L1-16/17 · FR-15↔L1-27.5 + TC-MAN-05 · FR-16↔L1?（UI 层）+ TC-MOB-07 · FR-17↔TC-ADP-10 · FR-18↔TC-MOB-03/05 · FR-19↔TC-MOB-01/02 · FR-20↔TC-ADP-01~13 + TC-MAN-09/10 · FR-21↔TC-L2-03~05 · FR-22↔L3-01/02 · FR-23↔L3-03。
+
+
+---
+
+## 10. v3.0–v3.8.2 新增功能与后端加固自动化测试用例
+
+> 本节补充 `v3.0` 至 `v3.8.2` 迭代新增的核心功能与后端安全/稳定性加固用例，已全部自动化沉淀至 `test/` 目录，默认指向 `localhost:6800`（可通过 `MR_URL` 环境变量切换目标地址）。
+
+### 10.1 统一运行方式
+
+```bash
+# 运行全部 v3.x 13 套自动化测试（后端加固 + Push + 全量前端/机型 E2E，共 445+ 断言）
+npm run test:v3
+
+# 仅运行后端安全/防崩/状态机与 Push 端点测试
+npm run test:backend
+
+# 指定其他端口运行（例：验证 6789 生产实例，仅非破坏性用例）
+MR_URL=https://localhost:6789/ node test/test-ui-polish-v38.mjs
+```
+
+### 10.2 新增自动化套件清单（✅ 13 套，全部纳入 `test/run-v3-suite.mjs`）
+
+| 编号 | 套件文件 | 覆盖版本与核心功能点 | 断言数 | 优先级 |
+|---|---|---|---|---|
+| TC-V3-01 | `test/test-backend-hardening.mjs` | `v3.8.2` 后端加固：`/api/health`、Push HTTPS 校验与非法退订拦截、`/api/nuke` 默认弱口令拒签、124 次畸形/空载荷 fuzz 零崩溃、异步 `scrypt` 加密频道创建与验密、直切频道自动退旧防幽灵并保留 `deleteAt`、跨频道 WebRTC 信令严格隔离、聊天字段白名单、`add-reaction` 原型污染防御、`kick-user` 全状态清理与通知房主 | 14 | P0 |
+| TC-V3-02 | `test/push-api.js` | Web Push VAPID 公钥、订阅原子落盘、重复订阅幂等、缺字段 400、退订清理 | 6 | P1 |
+| TC-V3-03 | `test/test-ui-polish-v38.mjs` | `v3.8.0–v3.8.1` UI 逻辑优化：语音舞台（`#voiceStage`）说话光环与共享时自动隐藏、单人音量控制严格收归左侧频道栏（`.channel-participant-vol-btn` / 不在中间舞台触发）、桌面右侧进频道折叠为「可拉入在线好友」、消除竖屏画中画与旧缩小按钮重叠、桌面端隐藏横竖屏按钮与重复挂断钮、iPhone 竖屏单行顶栏、毛玻璃 Toast & 确认弹窗替代原生 `alert`/`confirm`、侧栏底栏版本号与实时连接状态灯 | 14 | P0 |
+| TC-V3-04 | `test/test-speaker-and-user-vol-v37.mjs` | `v3.7.0–v3.7.1` 音频总线与单人音量：Web Audio 远端混音总线（总扬声器 0%–200% + 静音 + 静音底轨防重音）、左侧频道栏头像弹出单人音量浮层（0%–300% 滑块 / 单人静音恢复 / 预设倍率 / 重置 `1.0x` / 持久化），覆盖桌面端与 iPhone Duo 竖屏抽屉 | 18 | P0 |
+| TC-V3-05 | `test/test-screen-pip-v36.mjs` | `v3.6.0` 共享屏幕双引擎画中画：桌面标准 PiP + 占位恢复、iOS WebKit `webkitSetPresentationMode`、页面内可拖拽四角吸附小窗兜底、多机型叠层按钮零重叠 | 14 | P0 |
+| TC-V3-06 | `test/test-wechat-chat-duo-v34.mjs` | `v3.4–v3.5.4` 微信 1:1 聊天交互：四区布局、键盘⇄表情⇄⊕ 零跳动无缝切换、iOS 软键盘下点击抗抖动、全屏缩小与返回 | 27 | P0 |
+| TC-V3-07 | `test/test-duo-portrait-kb-v331.mjs` | `v3.3.1` iPhone Duo 竖屏弹出软键盘历史聊天记录全宽适配（修复 1/3 宽度塌陷） | 33 | P0 |
+| TC-V3-08 | `test/test-duo-unfolded-portrait.mjs` | `v3.3` iPhone Duo 展开竖屏上下分屏与全屏聊天适配 | 31 | P1 |
+| TC-V3-09 | `test/test-leave-and-pull-v33.mjs` | `v3.3.0` 频道内拉人（含免密直进）与无延迟退出频道 | 11 | P0 |
+| TC-V3-10 | `test/test-direct-call-v32.mjs` | `v3.2.0` 双方空闲时直接语音呼叫并自动建频道拉入双方开麦 | 13 | P0 |
+| TC-V3-11 | `test/test-chat-v31.mjs` | `v3.1.0` 聊天抽屉、被 @ 未读角标、复制/双击撤回与横屏右滑关闭 | 31 | P1 |
+| TC-V3-12 | `test/test-duo-landscape-flows.mjs` | `v3.0` iPhone Duo 横屏全流程交互与共享舞台 HUD | 21 | P1 |
+| TC-V3-13 | `test/test-duo-all-postures.mjs` | `v3.0` 全机型与 iPhone Duo 多姿态（外屏/内屏/横竖屏旋转）布局矩阵 | 212 | P1 |
