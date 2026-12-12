@@ -221,14 +221,17 @@ function syncUserVolumeUIElements(targetUser) {
             btn.classList.toggle('active', Number(btn.dataset.pct) === pct);
         });
     }
-    // v3.7.1 + v3.8.0: 同步左侧频道成员行与语音舞台卡片上的非 1.0x 倍率徽标（拖动滑块时不重建列表）
+    // v3.7.1 + v3.8.1: 同步左侧频道成员行上的音量图标与非 1.0x 倍率徽标（拖动滑块时不重建列表）
     document.querySelectorAll('.channel-participant-item').forEach((row) => {
         if (row.dataset.user !== targetUser || targetUser === userName) return;
         let pill = row.querySelector('.channel-participant-vol-pill');
+        const volIconBtn = row.querySelector('.channel-participant-vol-btn');
         if (pct === 100) {
             if (pill) pill.remove();
+            if (volIconBtn) volIconBtn.classList.remove('hidden');
             return;
         }
+        if (volIconBtn) volIconBtn.classList.add('hidden');
         if (!pill) {
             pill = document.createElement('span');
             pill.className = 'channel-participant-vol-pill';
@@ -240,22 +243,6 @@ function syncUserVolumeUIElements(targetUser) {
             const shareBadge = row.querySelector('.channel-participant-badge');
             if (shareBadge) row.insertBefore(pill, shareBadge);
             else row.appendChild(pill);
-        }
-        pill.textContent = formatVolumeMultiplierText(pct);
-        pill.classList.toggle('is-boosted', isBoosted);
-        pill.classList.toggle('is-muted', isMuted);
-    });
-    document.querySelectorAll('.voice-stage-card').forEach((card) => {
-        if (card.dataset.user !== targetUser || targetUser === userName) return;
-        let pill = card.querySelector('.voice-stage-vol-pill');
-        if (pct === 100) {
-            if (pill) pill.remove();
-            return;
-        }
-        if (!pill) {
-            pill = document.createElement('span');
-            pill.className = 'voice-stage-vol-pill';
-            card.appendChild(pill);
         }
         pill.textContent = formatVolumeMultiplierText(pct);
         pill.classList.toggle('is-boosted', isBoosted);
@@ -488,8 +475,8 @@ document.addEventListener('pointerdown', (e) => {
         e.target.closest('#userVolumePopover') ||
         e.target.closest('.channel-participant-avatar.vol-clickable') ||
         e.target.closest('.channel-participant-vol-pill') ||
-        e.target.closest('.channel-participant-item.vol-clickable-row') ||
-        e.target.closest('.voice-stage-card.vol-clickable')
+        e.target.closest('.channel-participant-vol-btn') ||
+        e.target.closest('.channel-participant-item.vol-clickable-row')
     ) {
         return;
     }
@@ -4778,6 +4765,17 @@ function updateChannelList() {
                         row.classList.add('vol-popover-open');
                     }
                     const uPct = getUserVolumePct(u);
+                    const volBtn = document.createElement('button');
+                    volBtn.type = 'button';
+                    volBtn.className = 'channel-participant-vol-btn' + (uPct !== 100 ? ' hidden' : '');
+                    volBtn.title = `调整 ${u} 的音量倍率`;
+                    volBtn.setAttribute('aria-label', `调整 ${u} 的音量倍率`);
+                    volBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>';
+                    volBtn.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        openUserVolumePopover(u, avatar);
+                    });
+                    row.appendChild(volBtn);
                     if (uPct !== 100) {
                         const volPill = document.createElement('span');
                         volPill.className = 'channel-participant-vol-pill' + (uPct > 100 ? ' is-boosted' : (uPct <= 0 ? ' is-muted' : ''));
@@ -5069,22 +5067,6 @@ function renderVoiceStage() {
 
         card.appendChild(av);
         card.appendChild(nm);
-
-        if (!isSelf) {
-            card.classList.add('vol-clickable');
-            card.title = `点击调整 ${u} 的音量倍率`;
-            const pct = getUserVolumePct(u);
-            if (pct !== 100) {
-                const pill = document.createElement('span');
-                pill.className = 'voice-stage-vol-pill' + (pct > 100 ? ' is-boosted' : (pct <= 0 ? ' is-muted' : ''));
-                pill.textContent = formatVolumeMultiplierText(pct);
-                card.appendChild(pill);
-            }
-            card.addEventListener('click', (e) => {
-                e.stopPropagation();
-                openUserVolumePopover(u, av);
-            });
-        }
         frag.appendChild(card);
     });
 

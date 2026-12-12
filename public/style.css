@@ -7426,6 +7426,32 @@ html.ios-device .screen-stop-view-btn {
 .channel-participant-item.vol-clickable-row {
     cursor: pointer;
 }
+.channel-participant-vol-btn {
+    width: 22px;
+    height: 22px;
+    border-radius: 999px;
+    border: none;
+    background: transparent;
+    color: var(--g-txt-2, #72757c);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    flex-shrink: 0;
+    opacity: 0.72;
+    transition: background 0.14s ease, color 0.14s ease, opacity 0.14s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+.channel-participant-item:hover .channel-participant-vol-btn,
+.channel-participant-item.vol-popover-open .channel-participant-vol-btn {
+    opacity: 1;
+    color: var(--g-txt-0, #f0f1f3);
+    background: rgba(255, 255, 255, 0.08);
+}
+.channel-participant-vol-btn.hidden {
+    display: none !important;
+}
 .channel-participant-vol-pill {
     font-size: 10px;
     font-weight: 600;
@@ -7789,14 +7815,6 @@ html.ios-device .screen-stop-view-btn {
     user-select: none;
     -webkit-user-select: none;
 }
-.voice-stage-card.vol-clickable {
-    cursor: pointer;
-}
-.voice-stage-card.vol-clickable:hover {
-    background: rgba(52, 53, 57, 0.86);
-    border-color: rgba(255, 255, 255, 0.18);
-    transform: translateY(-2px);
-}
 .voice-stage-card.speaking {
     border-color: rgba(74, 222, 128, 0.55);
     box-shadow: 0 0 0 2px rgba(74, 222, 128, 0.22), 0 8px 24px rgba(0, 0, 0, 0.32);
@@ -7829,30 +7847,6 @@ html.ios-device .screen-stop-view-btn {
     text-overflow: ellipsis;
     white-space: nowrap;
     text-align: center;
-}
-.voice-stage-vol-pill {
-    position: absolute;
-    top: 8px;
-    right: 8px;
-    font-size: 10px;
-    font-weight: 600;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    padding: 1px 6px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.10);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    color: #d8dae0;
-    line-height: 15px;
-}
-.voice-stage-vol-pill.is-boosted {
-    background: rgba(245, 165, 36, 0.18);
-    border-color: rgba(245, 165, 36, 0.36);
-    color: #f5a524;
-}
-.voice-stage-vol-pill.is-muted {
-    background: rgba(248, 113, 113, 0.18);
-    border-color: rgba(248, 113, 113, 0.36);
-    color: #f87171;
 }
 .voice-stage-actions {
     display: flex;
