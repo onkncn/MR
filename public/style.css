@@ -1246,6 +1246,38 @@ body {
     height: 24px;
 }
 
+.screen-pip-btn {
+    position: absolute;
+    top: 12px;
+    right: 64px;
+    width: 44px;
+    height: 44px;
+    background: rgba(0,0,0,0.7);
+    border: none;
+    border-radius: 8px;
+    color: white;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 6;
+    transition: background 0.2s, transform 0.15s;
+}
+.screen-pip-btn:hover {
+    background: rgba(0,0,0,0.85);
+}
+.screen-pip-btn:active {
+    transform: scale(0.94);
+}
+.screen-pip-btn.active {
+    background: rgba(240, 241, 243, 0.92) !important;
+    color: #18191c !important;
+}
+.screen-pip-btn svg {
+    width: 22px;
+    height: 22px;
+}
+
 .screen-minimize-btn {
     position: absolute;
     top: 12px;
@@ -5730,7 +5762,7 @@ body {
   .room.mobile-share-stage .screen-share-label {
     top: calc(env(safe-area-inset-top, 0px) + 64px) !important;
     left: max(12px, env(safe-area-inset-left, 0px)) !important;
-    max-width: calc(100vw - max(12px, env(safe-area-inset-left, 0px)) - max(12px, env(safe-area-inset-right, 0px)) - 224px) !important;
+    max-width: calc(100vw - max(12px, env(safe-area-inset-left, 0px)) - max(12px, env(safe-area-inset-right, 0px)) - 268px) !important;
     overflow: hidden !important;
     text-overflow: ellipsis !important;
     white-space: nowrap !important;
@@ -5745,6 +5777,7 @@ body {
   .room.mobile-share-stage .screen-stop-view-btn,
   .room.mobile-share-stage .screen-minimize-btn,
   .room.mobile-share-stage .screen-orientation-btn,
+  .room.mobile-share-stage .screen-pip-btn,
   .room.mobile-share-stage .screen-fullscreen-btn {
     top: calc(env(safe-area-inset-top, 0px) + 64px) !important;
     border-radius: 999px !important;
@@ -5755,9 +5788,10 @@ body {
     transition: opacity 220ms ease !important;
   }
   .room.mobile-share-stage .screen-fullscreen-btn { right: max(12px, env(safe-area-inset-right, 0px)) !important; }
-  .room.mobile-share-stage .screen-minimize-btn { right: calc(max(12px, env(safe-area-inset-right, 0px)) + 52px) !important; }
-  .room.mobile-share-stage .screen-orientation-btn { right: calc(max(12px, env(safe-area-inset-right, 0px)) + 104px) !important; }
-  .room.mobile-share-stage .screen-stop-view-btn { right: calc(max(12px, env(safe-area-inset-right, 0px)) + 156px) !important; }
+  .room.mobile-share-stage .screen-pip-btn { right: calc(max(12px, env(safe-area-inset-right, 0px)) + 52px) !important; }
+  .room.mobile-share-stage .screen-minimize-btn { right: calc(max(12px, env(safe-area-inset-right, 0px)) + 104px) !important; }
+  .room.mobile-share-stage .screen-orientation-btn { right: calc(max(12px, env(safe-area-inset-right, 0px)) + 156px) !important; }
+  .room.mobile-share-stage .screen-stop-view-btn { right: calc(max(12px, env(safe-area-inset-right, 0px)) + 208px) !important; }
 
   .room.mobile-share-stage .screen-remote-control-btn {
     top: calc(env(safe-area-inset-top, 0px) + 114px) !important;
@@ -5767,17 +5801,22 @@ body {
   }
 
   /* Duo 外屏横等矮横屏下紧凑视频操作圆钮（36×36，防拥挤与碰撞） */
+  .room.mobile-share-stage[data-duo-screen="duo-outer-landscape"] .screen-share-label {
+    max-width: calc(100vw - max(12px, env(safe-area-inset-left, 0px)) - max(12px, env(safe-area-inset-right, 0px)) - 224px) !important;
+  }
   .room.mobile-share-stage[data-duo-screen="duo-outer-landscape"] .screen-stop-view-btn,
   .room.mobile-share-stage[data-duo-screen="duo-outer-landscape"] .screen-minimize-btn,
   .room.mobile-share-stage[data-duo-screen="duo-outer-landscape"] .screen-orientation-btn,
+  .room.mobile-share-stage[data-duo-screen="duo-outer-landscape"] .screen-pip-btn,
   .room.mobile-share-stage[data-duo-screen="duo-outer-landscape"] .screen-fullscreen-btn {
     width: 36px !important;
     height: 36px !important;
     top: calc(env(safe-area-inset-top, 0px) + 60px) !important;
   }
-  .room.mobile-share-stage[data-duo-screen="duo-outer-landscape"] .screen-minimize-btn { right: calc(max(12px, env(safe-area-inset-right, 0px)) + 44px) !important; }
-  .room.mobile-share-stage[data-duo-screen="duo-outer-landscape"] .screen-orientation-btn { right: calc(max(12px, env(safe-area-inset-right, 0px)) + 88px) !important; }
-  .room.mobile-share-stage[data-duo-screen="duo-outer-landscape"] .screen-stop-view-btn { right: calc(max(12px, env(safe-area-inset-right, 0px)) + 132px) !important; }
+  .room.mobile-share-stage[data-duo-screen="duo-outer-landscape"] .screen-pip-btn { right: calc(max(12px, env(safe-area-inset-right, 0px)) + 44px) !important; }
+  .room.mobile-share-stage[data-duo-screen="duo-outer-landscape"] .screen-minimize-btn { right: calc(max(12px, env(safe-area-inset-right, 0px)) + 88px) !important; }
+  .room.mobile-share-stage[data-duo-screen="duo-outer-landscape"] .screen-orientation-btn { right: calc(max(12px, env(safe-area-inset-right, 0px)) + 132px) !important; }
+  .room.mobile-share-stage[data-duo-screen="duo-outer-landscape"] .screen-stop-view-btn { right: calc(max(12px, env(safe-area-inset-right, 0px)) + 176px) !important; }
   .room.mobile-share-stage[data-duo-screen="duo-outer-landscape"] .screen-remote-control-btn {
     width: 36px !important;
     height: 36px !important;
@@ -5821,6 +5860,7 @@ body {
   .room.mobile-share-stage.hud-hidden .screen-stop-view-btn,
   .room.mobile-share-stage.hud-hidden .screen-minimize-btn,
   .room.mobile-share-stage.hud-hidden .screen-orientation-btn,
+  .room.mobile-share-stage.hud-hidden .screen-pip-btn,
   .room.mobile-share-stage.hud-hidden .screen-fullscreen-btn,
   .room.mobile-share-stage.hud-hidden .screen-remote-control-btn,
   .room.mobile-share-stage.hud-hidden .screen-share-bar {
@@ -7197,13 +7237,16 @@ html.ios-device .screen-stop-view-btn {
 }
 @media (max-width: 1024px) {
   html.ios-device .room.mobile-share-stage .screen-stop-view-btn {
-    right: calc(max(12px, env(safe-area-inset-right, 0px)) + 104px) !important;
+    right: calc(max(12px, env(safe-area-inset-right, 0px)) + 156px) !important;
   }
   html.ios-device .room.mobile-share-stage .screen-share-label {
-    max-width: calc(100vw - max(12px, env(safe-area-inset-left, 0px)) - max(12px, env(safe-area-inset-right, 0px)) - 172px) !important;
+    max-width: calc(100vw - max(12px, env(safe-area-inset-left, 0px)) - max(12px, env(safe-area-inset-right, 0px)) - 216px) !important;
   }
   html.ios-device .room.mobile-share-stage[data-duo-screen="duo-outer-landscape"] .screen-stop-view-btn {
-    right: calc(max(12px, env(safe-area-inset-right, 0px)) + 88px) !important;
+    right: calc(max(12px, env(safe-area-inset-right, 0px)) + 132px) !important;
+  }
+  html.ios-device .room.mobile-share-stage[data-duo-screen="duo-outer-landscape"] .screen-share-label {
+    max-width: calc(100vw - max(12px, env(safe-area-inset-left, 0px)) - max(12px, env(safe-area-inset-right, 0px)) - 180px) !important;
   }
 }
 @supports (-webkit-touch-callout: none) {
@@ -7219,15 +7262,150 @@ html.ios-device .screen-stop-view-btn {
   }
   @media (max-width: 1024px) {
     .room.mobile-share-stage .screen-stop-view-btn {
-      right: calc(max(12px, env(safe-area-inset-right, 0px)) + 104px) !important;
+      right: calc(max(12px, env(safe-area-inset-right, 0px)) + 156px) !important;
     }
     .room.mobile-share-stage .screen-share-label {
-      max-width: calc(100vw - max(12px, env(safe-area-inset-left, 0px)) - max(12px, env(safe-area-inset-right, 0px)) - 172px) !important;
+      max-width: calc(100vw - max(12px, env(safe-area-inset-left, 0px)) - max(12px, env(safe-area-inset-right, 0px)) - 216px) !important;
     }
     .room.mobile-share-stage[data-duo-screen="duo-outer-landscape"] .screen-stop-view-btn {
-      right: calc(max(12px, env(safe-area-inset-right, 0px)) + 88px) !important;
+      right: calc(max(12px, env(safe-area-inset-right, 0px)) + 132px) !important;
+    }
+    .room.mobile-share-stage[data-duo-screen="duo-outer-landscape"] .screen-share-label {
+      max-width: calc(100vw - max(12px, env(safe-area-inset-left, 0px)) - max(12px, env(safe-area-inset-right, 0px)) - 180px) !important;
     }
   }
+}
+
+/* ====== v3.6.0 共享屏幕画中画（原生系统 PiP 占位卡 + 页面内可拖拽毛玻璃吸附小窗） ====== */
+.screen-pip-placeholder {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    background: rgba(24, 25, 28, 0.86);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    color: var(--g-txt-0, #f0f1f3);
+}
+.screen-pip-placeholder.hidden {
+    display: none !important;
+}
+.screen-pip-placeholder svg {
+    width: 40px;
+    height: 40px;
+    color: var(--g-txt-1, #a9acb2);
+}
+.screen-pip-placeholder-text {
+    font-size: 14px;
+    color: var(--g-txt-1, #a9acb2);
+    letter-spacing: 0.2px;
+}
+.screen-pip-restore-btn {
+    padding: 8px 18px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.12);
+    color: #f4f5f7;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.15s ease, transform 0.12s ease;
+}
+.screen-pip-restore-btn:hover {
+    background: rgba(255, 255, 255, 0.20);
+}
+.screen-pip-restore-btn:active {
+    transform: scale(0.95);
+}
+
+/* 页面内可拖拽毛玻璃画中画浮窗（原生系统 PiP 不可用时的平滑兜底） */
+.screen-inline-pip {
+    position: fixed;
+    right: max(16px, env(safe-area-inset-right, 0px));
+    bottom: calc(max(16px, env(safe-area-inset-bottom, 0px)) + 84px);
+    width: 260px;
+    aspect-ratio: 16 / 9;
+    border-radius: 14px;
+    overflow: hidden;
+    background: #141518;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.58);
+    z-index: 620;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: grab;
+    transition: left 0.22s cubic-bezier(0.22, 1, 0.36, 1), top 0.22s cubic-bezier(0.22, 1, 0.36, 1), transform 0.15s ease;
+}
+.screen-inline-pip.dragging {
+    cursor: grabbing;
+    transition: none;
+    transform: scale(1.02);
+}
+.screen-inline-pip video {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+    background: #0d0e10;
+    pointer-events: none;
+}
+.screen-inline-pip-bar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    background: linear-gradient(180deg, rgba(16, 17, 20, 0.86) 0%, rgba(16, 17, 20, 0) 100%);
+}
+.screen-inline-pip-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+    font-weight: 500;
+    color: #eef0f3;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+.screen-inline-pip-btn {
+    width: 26px;
+    height: 26px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(34, 35, 38, 0.82);
+    color: #f0f1f3;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    padding: 0;
+}
+.screen-inline-pip-btn:hover {
+    background: rgba(255, 255, 255, 0.20);
+}
+.screen-inline-pip-btn.close:hover {
+    background: rgba(248, 113, 113, 0.82);
+    color: #ffffff;
+}
+.screen-inline-pip-btn svg {
+    width: 14px;
+    height: 14px;
+}
+@media (max-width: 480px) {
+    .screen-inline-pip {
+        width: 204px;
+        border-radius: 12px;
+    }
 }
 
 /* 桌面端（>1024px）保持原有共享最大化行为 */

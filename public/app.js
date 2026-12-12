@@ -287,6 +287,9 @@ const screenShareContainer = document.getElementById('screenShareContainer');
 const remoteScreenVideo = document.getElementById('remoteScreenVideo');
 const screenSharingUser = document.getElementById('screenSharingUser');
 const screenFullscreenBtn = document.getElementById('screenFullscreenBtn');
+const screenPipBtn = document.getElementById('screenPipBtn');
+const screenPipPlaceholder = document.getElementById('screenPipPlaceholder');
+const screenPipRestoreBtn = document.getElementById('screenPipRestoreBtn');
 const screenOrientationBtn = document.getElementById('screenOrientationBtn');
 const screenStopViewBtn = document.getElementById('screenStopViewBtn');
 const screenResumeBar = document.getElementById('screenResumeBar');
@@ -2061,8 +2064,279 @@ if (screenStopViewBtn) {
 // 缩小/恢复屏幕共享浮窗（独立元素挂在body，兼容iOS）
 const screenMinimizeBtn = document.getElementById('screenMinimizeBtn');
 let minimizedThumb = null;
+let inlinePipEl = null;
+let hadScreenVisibleBeforePip = false;
+
+// ====== v3.6.0 共享屏幕双引擎画中画（iOS WebKit 原生系统 PiP + 标准 PiP + 页面内可拖拽吸附小窗兜底） ======
+function isNativeScreenPipActive() {
+    if (!remoteScreenVideo) return false;
+    if (document.pictureInPictureElement === remoteScreenVideo) return true;
+    if (remoteScreenVideo.webkitPresentationMode === 'picture-in-picture') return true;
+    return false;
+}
+
+function isAnyScreenPipActive() {
+    return isNativeScreenPipActive() || Boolean(inlinePipEl);
+}
+
+function syncScreenPipUI() {
+    const nativeActive = isNativeScreenPipActive();
+    const anyActive = nativeActive || Boolean(inlinePipEl);
+    if (screenPipBtn) {
+        screenPipBtn.classList.toggle('active', anyActive);
+        screenPipBtn.title = anyActive ? '退出画中画' : '画中画';
+        screenPipBtn.setAttribute('aria-label', anyActive ? '退出画中画' : '画中画');
+    }
+    if (screenPipPlaceholder) {
+        screenPipPlaceholder.classList.toggle('hidden', !nativeActive);
+    }
+}
+
+function syncInlinePipStream(displayName) {
+    if (!inlinePipEl) return;
+    const v = inlinePipEl.querySelector('video');
+    if (v && remoteScreenVideo && v.srcObject !== remoteScreenVideo.srcObject) {
+        v.srcObject = remoteScreenVideo.srcObject;
+        v.play().catch(() => {});
+    }
+    const lbl = inlinePipEl.querySelector('.screen-inline-pip-label');
+    if (lbl) {
+        const name = displayName || (screenSharingUser ? screenSharingUser.textContent : '共享画面');
+        lbl.textContent = `${name} 的屏幕`;
+    }
+}
+
+function openInlineScreenPip() {
+    if (inlinePipEl) {
+        syncInlinePipStream();
+        syncScreenPipUI();
+        return;
+    }
+    if (minimizedThumb) restoreScreenShare();
+    hadScreenVisibleBeforePip = !screenShareContainer.classList.contains('hidden');
+    screenShareContainer.classList.add('hidden');
+
+    const pip = document.createElement('div');
+    pip.id = 'screenInlinePip';
+    pip.className = 'screen-inline-pip';
+    const sharerName = (screenSharingUser && screenSharingUser.textContent) || '共享画面';
+    pip.innerHTML = `
+        <video autoplay playsinline webkit-playsinline muted></video>
+        <div class="screen-inline-pip-bar">
+            <span class="screen-inline-pip-label"></span>
+            <button type="button" class="screen-inline-pip-btn restore" title="恢复大窗" aria-label="恢复大窗">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <polyline points="15 3 21 3 21 9"></polyline>
+                    <polyline points="9 21 3 21 3 15"></polyline>
+                    <line x1="21" y1="3" x2="14" y2="10"></line>
+                    <line x1="3" y1="21" x2="10" y2="14"></line>
+                </svg>
+            </button>
+            <button type="button" class="screen-inline-pip-btn close" title="退出画中画" aria-label="退出画中画">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <line x1="18" y1="6" x2="6" y2="18"></line>
+                    <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+            </button>
+        </div>
+    `;
+    pip.querySelector('.screen-inline-pip-label').textContent = `${sharerName} 的屏幕`;
+    const pipVideo = pip.querySelector('video');
+    if (remoteScreenVideo && remoteScreenVideo.srcObject) {
+        pipVideo.srcObject = remoteScreenVideo.srcObject;
+        pipVideo.play().catch(() => {});
+    }
+
+    // 自由拖拽 + 松手磁吸至最近四角（避开底部控制胶囊）
+    let dragging = false;
+    let moved = false;
+    let startX = 0;
+    let startY = 0;
+    let origLeft = 0;
+    let origTop = 0;
+    let curLeft = 0;
+    let curTop = 0;
+
+    const snapToCorner = () => {
+        const w = pip.offsetWidth || 260;
+        const h = pip.offsetHeight || 146;
+        const pad = 12;
+        const bottomPad = 86;
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const snapLeft = (curLeft + w / 2) < vw / 2
+            ? pad
+            : Math.max(pad, vw - w - pad);
+        const snapTop = (curTop + h / 2) < vh / 2
+            ? Math.max(pad + 44, pad)
+            : Math.max(pad, vh - h - bottomPad);
+        pip.style.right = 'auto';
+        pip.style.bottom = 'auto';
+        pip.style.left = Math.round(snapLeft) + 'px';
+        pip.style.top = Math.round(snapTop) + 'px';
+    };
+
+    pip.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('button')) return;
+        dragging = true;
+        moved = false;
+        const rect = pip.getBoundingClientRect();
+        origLeft = curLeft = rect.left;
+        origTop = curTop = rect.top;
+        startX = e.clientX;
+        startY = e.clientY;
+        pip.style.right = 'auto';
+        pip.style.bottom = 'auto';
+        pip.style.left = Math.round(origLeft) + 'px';
+        pip.style.top = Math.round(origTop) + 'px';
+        pip.classList.add('dragging');
+        try { pip.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+
+    pip.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        if (Math.hypot(dx, dy) > 6) moved = true;
+        const w = pip.offsetWidth || 260;
+        const h = pip.offsetHeight || 146;
+        curLeft = Math.max(8, Math.min(window.innerWidth - w - 8, origLeft + dx));
+        curTop = Math.max(8, Math.min(window.innerHeight - h - 8, origTop + dy));
+        pip.style.left = Math.round(curLeft) + 'px';
+        pip.style.top = Math.round(curTop) + 'px';
+    });
+
+    const endDrag = () => {
+        if (!dragging) return;
+        dragging = false;
+        pip.classList.remove('dragging');
+        if (moved) {
+            snapToCorner();
+        } else {
+            exitScreenPip();
+        }
+    };
+    pip.addEventListener('pointerup', endDrag);
+    pip.addEventListener('pointercancel', endDrag);
+
+    pip.querySelector('.screen-inline-pip-btn.restore').addEventListener('click', (e) => {
+        e.stopPropagation();
+        exitScreenPip();
+    });
+    pip.querySelector('.screen-inline-pip-btn.close').addEventListener('click', (e) => {
+        e.stopPropagation();
+        exitScreenPip();
+    });
+
+    document.body.appendChild(pip);
+    inlinePipEl = pip;
+    syncScreenPipUI();
+}
+
+function exitScreenPip(options = {}) {
+    if (document.pictureInPictureElement && document.pictureInPictureElement === remoteScreenVideo) {
+        document.exitPictureInPicture().catch(() => {});
+    }
+    if (remoteScreenVideo && remoteScreenVideo.webkitPresentationMode === 'picture-in-picture' && typeof remoteScreenVideo.webkitSetPresentationMode === 'function') {
+        try { remoteScreenVideo.webkitSetPresentationMode('inline'); } catch (e) {}
+    }
+    if (inlinePipEl) {
+        const v = inlinePipEl.querySelector('video');
+        if (v) v.srcObject = null;
+        inlinePipEl.remove();
+        inlinePipEl = null;
+        const shouldRestore = !options.keepHidden && (hadScreenVisibleBeforePip || viewingScreenOf || (remoteScreenVideo && remoteScreenVideo.srcObject));
+        hadScreenVisibleBeforePip = false;
+        if (shouldRestore) {
+            screenShareContainer.classList.remove('hidden');
+            if (remoteScreenVideo && remoteScreenVideo.paused && remoteScreenVideo.srcObject) {
+                remoteScreenVideo.play().catch(() => {});
+            }
+        }
+    }
+    syncScreenPipUI();
+}
+
+function toggleScreenPip() {
+    if (isAnyScreenPipActive()) {
+        exitScreenPip();
+        return;
+    }
+    const hasActiveShare = Boolean(
+        (remoteScreenVideo && remoteScreenVideo.srcObject) ||
+        (screenShareContainer && !screenShareContainer.classList.contains('hidden'))
+    );
+    if (!hasActiveShare) {
+        if (typeof showChatToast === 'function') showChatToast('当前暂无共享画面可开启画中画', 'info', 2000);
+        return;
+    }
+
+    // 若当前处于全屏，先退出全屏再切画中画
+    if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+    }
+
+    // 引擎 1（iOS / iPhone Duo Safari）：在用户手势内同步调用原生系统画中画
+    if (remoteScreenVideo &&
+        typeof remoteScreenVideo.webkitSupportsPresentationMode === 'function' &&
+        remoteScreenVideo.webkitSupportsPresentationMode('picture-in-picture') &&
+        typeof remoteScreenVideo.webkitSetPresentationMode === 'function') {
+        if (remoteScreenVideo.paused && remoteScreenVideo.srcObject) {
+            remoteScreenVideo.play().catch(() => {});
+        }
+        try {
+            remoteScreenVideo.webkitSetPresentationMode('picture-in-picture');
+            syncScreenPipUI();
+            return;
+        } catch (err) {
+            console.warn('[PiP] iOS webkitSetPresentationMode 失败，降级页面内浮窗:', err);
+            openInlineScreenPip();
+            return;
+        }
+    }
+
+    // 引擎 2（桌面 Chrome / Edge / Safari）：标准 Picture-in-Picture API
+    if (remoteScreenVideo &&
+        remoteScreenVideo.srcObject &&
+        typeof remoteScreenVideo.requestPictureInPicture === 'function' &&
+        document.pictureInPictureEnabled &&
+        !remoteScreenVideo.disablePictureInPicture) {
+        if (remoteScreenVideo.paused) {
+            remoteScreenVideo.play().catch(() => {});
+        }
+        Promise.resolve(remoteScreenVideo.requestPictureInPicture())
+            .then(() => {
+                syncScreenPipUI();
+            })
+            .catch((err) => {
+                console.warn('[PiP] 原生 requestPictureInPicture 失败，降级页面内浮窗:', err);
+                openInlineScreenPip();
+            });
+        return;
+    }
+
+    // 引擎 3（兜底）：页面内可拖拽毛玻璃吸附画中画浮窗
+    openInlineScreenPip();
+}
+
+if (screenPipBtn) {
+    bindInstantTap(screenPipBtn, () => {
+        toggleScreenPip();
+    });
+}
+if (screenPipRestoreBtn) {
+    bindInstantTap(screenPipRestoreBtn, () => {
+        exitScreenPip();
+    });
+}
+if (remoteScreenVideo) {
+    remoteScreenVideo.addEventListener('enterpictureinpicture', syncScreenPipUI);
+    remoteScreenVideo.addEventListener('leavepictureinpicture', syncScreenPipUI);
+    remoteScreenVideo.addEventListener('webkitpresentationmodechanged', syncScreenPipUI);
+}
 
 function minimizeScreenShare() {
+    if (isAnyScreenPipActive()) exitScreenPip({ keepHidden: true });
     screenShareContainer.classList.add('hidden');
     
     minimizedThumb = document.createElement('div');
@@ -4669,7 +4943,8 @@ function showScreenShare(userId) {
     hideSelfScreenPreviewPrompt();
     hideSelfScreenPreviewPauseBtn();
     if (!userId) {
-        // 清理浮窗
+        // 清理缩小浮窗与画中画
+        exitScreenPip({ keepHidden: true });
         if (minimizedThumb) {
             minimizedThumb.querySelector('video').srcObject = null;
             minimizedThumb.remove();
@@ -4680,9 +4955,12 @@ function showScreenShare(userId) {
         return;
     }
     
-    screenShareContainer.classList.remove('hidden');
+    if (!inlinePipEl) {
+        screenShareContainer.classList.remove('hidden');
+    }
     screenShareContainer.classList.remove('self-preview-paused');
     screenSharingUser.textContent = userId;
+    syncInlinePipStream(userId);
 }
 
 function ensureSelfScreenPreviewPrompt() {
@@ -5148,7 +5426,8 @@ async function leaveChannel(opts = {}) {
     if (!currentChannel) return;
     const prevChannelName = currentChannel.name;
 
-    // RC (v2.67): 离开频道前重置远程控制状态（服务端会在 leave 时清理会话）
+    // RC (v2.67): 离开频道前重置远程控制与画中画状态（服务端会在 leave 时清理会话）
+    exitScreenPip({ keepHidden: true });
     rcResetAll();
     closePullUserModal();
     closeDirectCallModal();
@@ -6517,6 +6796,9 @@ function toggleScreenFullscreen() {
     const container = document.getElementById('screenShareVideo');
     const video = document.getElementById('remoteScreenVideo');
     const iOS = isIOS();
+    if (isAnyScreenPipActive()) {
+        exitScreenPip();
+    }
     
     if (iOS) {
         if (video && document.pictureInPictureElement) {

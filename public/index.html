@@ -8,7 +8,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="语音频道">
     <title>语音频道</title>
-    <link rel="stylesheet" href="style.css?v=a494eb38">
+    <link rel="stylesheet" href="style.css?v=bcceb7fb">
 </head>
 <body>
     <div id="lobby" class="lobby">
@@ -163,7 +163,15 @@
                 <div id="participantsContainer" class="participants-container hidden">
                     <div id="screenShareContainer" class="screen-share-container hidden">
                         <div id="screenShareVideo" class="screen-share-wrapper">
-                            <video id="remoteScreenVideo" autoplay playsinline muted></video>
+                            <video id="remoteScreenVideo" autoplay playsinline webkit-playsinline muted></video>
+                            <div id="screenPipPlaceholder" class="screen-pip-placeholder hidden">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                                    <rect x="2" y="3" width="20" height="14" rx="2"></rect>
+                                    <rect x="12" y="9" width="8" height="6" rx="1.2" fill="currentColor" stroke="none"></rect>
+                                </svg>
+                                <span class="screen-pip-placeholder-text">正在画中画窗口播放</span>
+                                <button id="screenPipRestoreBtn" class="screen-pip-restore-btn" type="button">恢复画面</button>
+                            </div>
                             <div id="screenPlayOverlay" class="screen-play-overlay">
                                 <svg viewBox="0 0 24 24" fill="white" stroke="none">
                                     <polygon points="5 3 19 12 5 21 5 3"></polygon>
@@ -187,6 +195,12 @@
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                     <rect x="4" y="2" width="16" height="20" rx="2" ry="2" transform="rotate(0 12 12)"></rect>
                                     <path d="M12 8v8M8 12h8"></path>
+                                </svg>
+                            </button>
+                            <button id="screenPipBtn" class="screen-pip-btn" type="button" title="画中画" aria-label="画中画">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <rect x="2" y="4" width="20" height="16" rx="2.2"></rect>
+                                    <rect x="12" y="11" width="7.5" height="6" rx="1.2" fill="currentColor" stroke="none"></rect>
                                 </svg>
                             </button>
                             <button id="screenFullscreenBtn" class="screen-fullscreen-btn" title="全屏">
@@ -755,8 +769,8 @@
     </div>
 
     <script src="/socket.io/socket.io.js"></script>
-    <script src="app.js?v=b34d16bc"></script>
+    <script src="app.js?v=fbdf039d"></script>
     <!-- M30: 版本角标 — 方便确认手机加载的版本（排查缓存问题） -->
-    <div id="appVersionTag" style="position:fixed;right:calc(env(safe-area-inset-right, 0px) + 8px);bottom:calc(env(safe-area-inset-bottom, 0px) + 100px);font-size:10px;color:rgba(255,255,255,0.4);background:rgba(0,0,0,0.35);padding:2px 7px;border-radius:4px;z-index:400;pointer-events:none;font-family:monospace;">v3.5.4</div>
+    <div id="appVersionTag" style="position:fixed;right:calc(env(safe-area-inset-right, 0px) + 8px);bottom:calc(env(safe-area-inset-bottom, 0px) + 100px);font-size:10px;color:rgba(255,255,255,0.4);background:rgba(0,0,0,0.35);padding:2px 7px;border-radius:4px;z-index:400;pointer-events:none;font-family:monospace;">v3.6.0</div>
 </body>
 </html>
