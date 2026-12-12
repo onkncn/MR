@@ -221,7 +221,7 @@ function syncUserVolumeUIElements(targetUser) {
             btn.classList.toggle('active', Number(btn.dataset.pct) === pct);
         });
     }
-    // v3.7.1: 同步左侧频道成员行上的非 1.0x 倍率徽标（拖动滑块时不重建列表）
+    // v3.7.1 + v3.8.0: 同步左侧频道成员行与语音舞台卡片上的非 1.0x 倍率徽标（拖动滑块时不重建列表）
     document.querySelectorAll('.channel-participant-item').forEach((row) => {
         if (row.dataset.user !== targetUser || targetUser === userName) return;
         let pill = row.querySelector('.channel-participant-vol-pill');
@@ -240,6 +240,22 @@ function syncUserVolumeUIElements(targetUser) {
             const shareBadge = row.querySelector('.channel-participant-badge');
             if (shareBadge) row.insertBefore(pill, shareBadge);
             else row.appendChild(pill);
+        }
+        pill.textContent = formatVolumeMultiplierText(pct);
+        pill.classList.toggle('is-boosted', isBoosted);
+        pill.classList.toggle('is-muted', isMuted);
+    });
+    document.querySelectorAll('.voice-stage-card').forEach((card) => {
+        if (card.dataset.user !== targetUser || targetUser === userName) return;
+        let pill = card.querySelector('.voice-stage-vol-pill');
+        if (pct === 100) {
+            if (pill) pill.remove();
+            return;
+        }
+        if (!pill) {
+            pill = document.createElement('span');
+            pill.className = 'voice-stage-vol-pill';
+            card.appendChild(pill);
         }
         pill.textContent = formatVolumeMultiplierText(pct);
         pill.classList.toggle('is-boosted', isBoosted);
@@ -472,7 +488,8 @@ document.addEventListener('pointerdown', (e) => {
         e.target.closest('#userVolumePopover') ||
         e.target.closest('.channel-participant-avatar.vol-clickable') ||
         e.target.closest('.channel-participant-vol-pill') ||
-        e.target.closest('.channel-participant-item.vol-clickable-row')
+        e.target.closest('.channel-participant-item.vol-clickable-row') ||
+        e.target.closest('.voice-stage-card.vol-clickable')
     ) {
         return;
     }
@@ -548,25 +565,60 @@ function saveState(key, value) {
 }
 
 loadSavedState();
-// BUGFIX: C5 iOS 兼容的 alert/toast 封装 — 在非手势上下文使用自定义 toast 替代 alert()
+// v3.8.0: 统一使用中性灰毛玻璃非阻塞 Toast 替代所有原生 window.alert()
 function showAlert(msg, title) {
-    if (isIOS()) {
-        // iOS: 创建 toast 风格提示
-        let toast = document.getElementById('__iosToast');
-        if (!toast) {
-            toast = document.createElement('div');
-            toast.id = '__iosToast';
-            toast.style.cssText = 'position:fixed;bottom:80px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,0.85);color:#fff;padding:12px 20px;border-radius:10px;font-size:14px;max-width:85vw;text-align:center;z-index:99999;transition:opacity 0.3s;box-shadow:0 4px 12px rgba(0,0,0,0.3)';
-            document.body.appendChild(toast);
-        }
-        toast.textContent = title ? title + ': ' + msg : msg;
-        toast.style.opacity = '1';
-        clearTimeout(toast._hideTimer);
-        toast._hideTimer = setTimeout(() => { toast.style.opacity = '0'; }, 3000);
-    } else {
-        alert(msg);
+    const text = title ? `${title}：${msg}` : String(msg || '');
+    showChatToast(text, 'warn', 3200);
+}
+
+// v3.8.0: 统一毛玻璃确认弹窗（替代原生 window.confirm()）
+let confirmDialogResolver = null;
+function closeConfirmDialog(result) {
+    const modal = document.getElementById('confirmModal');
+    if (modal) modal.classList.add('hidden');
+    if (confirmDialogResolver) {
+        const resolve = confirmDialogResolver;
+        confirmDialogResolver = null;
+        resolve(Boolean(result));
     }
 }
+function showConfirmDialog({ title = '确认操作', message = '', confirmText = '确定', cancelText = '取消', danger = false } = {}) {
+    const modal = document.getElementById('confirmModal');
+    if (!modal) return Promise.resolve(false);
+    if (confirmDialogResolver) closeConfirmDialog(false);
+    const titleEl = document.getElementById('confirmModalTitle');
+    const msgEl = document.getElementById('confirmModalMessage');
+    const okBtn = document.getElementById('confirmModalOkBtn');
+    const cancelBtn = document.getElementById('confirmModalCancelBtn');
+    if (titleEl) titleEl.textContent = title;
+    if (msgEl) msgEl.textContent = message;
+    if (okBtn) {
+        okBtn.textContent = confirmText;
+        okBtn.className = danger ? 'btn-danger' : 'btn-primary';
+    }
+    if (cancelBtn) cancelBtn.textContent = cancelText;
+    modal.classList.remove('hidden');
+    return new Promise((resolve) => {
+        confirmDialogResolver = resolve;
+    });
+}
+(function bindConfirmModalEvents() {
+    const modal = document.getElementById('confirmModal');
+    const okBtn = document.getElementById('confirmModalOkBtn');
+    const cancelBtn = document.getElementById('confirmModalCancelBtn');
+    const closeBtn = document.getElementById('closeConfirmModal');
+    if (okBtn) okBtn.addEventListener('click', () => closeConfirmDialog(true));
+    if (cancelBtn) cancelBtn.addEventListener('click', () => closeConfirmDialog(false));
+    if (closeBtn) closeBtn.addEventListener('click', () => closeConfirmDialog(false));
+    if (modal) {
+        modal.addEventListener('click', (e) => {
+            if (e.target === modal) closeConfirmDialog(false);
+        });
+    }
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && confirmDialogResolver) closeConfirmDialog(false);
+    });
+})();
 
 // M71: 被@通知提醒（v2.66）— 检测消息是否提到我（精确匹配 @用户名 + 边界）
 function escapeRegExp(s) {
@@ -587,7 +639,7 @@ function showChatToast(text, kind = 'info', duration = 2600) {
         toast.className = 'chat-toast';
         document.body.appendChild(toast);
     }
-    toast.className = 'chat-toast' + (kind === 'mention' ? ' toast-mention' : kind === 'error' ? ' toast-error' : kind === 'ok' ? ' toast-ok' : '');
+    toast.className = 'chat-toast' + (kind === 'mention' ? ' toast-mention' : kind === 'error' ? ' toast-error' : kind === 'ok' ? ' toast-ok' : kind === 'warn' ? ' toast-warn' : '');
     toast.textContent = text;
     requestAnimationFrame(() => toast.classList.add('visible'));
     clearTimeout(toast._hideTimer);
@@ -2046,7 +2098,7 @@ if (mobileChatBtn) {
     mobileChatBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         if (!currentChannel) {
-            alert('请先加入频道');
+            showAlert('请先加入频道');
             return;
         }
         if (chatPanel.classList.contains('mobile-expanded')) {
@@ -2477,6 +2529,9 @@ allVolumeWrappers.forEach((wrapper) => {
         clearTimeout(longPressTimer);
         longPressTimer = setTimeout(() => {
             suppressNextClick = true;
+            wrapper.classList.add('long-press-pop');
+            setTimeout(() => wrapper.classList.remove('long-press-pop'), 180);
+            try { if (navigator.vibrate) navigator.vibrate(12); } catch (err) {}
             showSlider();
         }, 320);
     }, { passive: true });
@@ -3054,7 +3109,7 @@ renameBtn.addEventListener('click', () => {
 // M42: 邀请链接（v2.37）
 inviteBtn.addEventListener('click', () => {
     if (!currentChannel) {
-        alert('请先加入频道');
+        showAlert('请先加入频道');
         return;
     }
     inviteChannelName.textContent = currentChannel.name;
@@ -3099,7 +3154,7 @@ function fallbackCopyInvite(url) {
         inviteCopyBtn.textContent = '已复制 ✓';
         setTimeout(() => { inviteCopyBtn.textContent = '复制'; }, 1500);
     } catch (e) {
-        alert('复制失败，请手动复制链接');
+        showAlert('复制失败，请手动复制链接');
     }
 }
 
@@ -4006,7 +4061,7 @@ function openChatFilePicker(e) {
         e.stopPropagation();
     }
     if (!currentChannel) {
-        alert('请先加入频道');
+        showAlert('请先加入频道');
         return;
     }
 
@@ -4538,7 +4593,7 @@ function closeModal(modal) {
 function login() {
     const name = userNameInput.value.trim();
     if (!name) {
-        alert('请输入用户名');
+        showAlert('请输入用户名');
         return;
     }
     
@@ -4866,13 +4921,19 @@ ctxJoin.addEventListener('click', () => {
     hideContextMenu();
 });
 
-ctxDelete.addEventListener('click', () => {
-    if (contextMenuChannel) {
-        if (confirm(`确定删除频道「${contextMenuChannel.name}」？`)) {
-            socket.emit('delete-channel', contextMenuChannel.id);
-        }
-    }
+ctxDelete.addEventListener('click', async () => {
+    const ch = contextMenuChannel;
     hideContextMenu();
+    if (!ch) return;
+    const confirmed = await showConfirmDialog({
+        title: '删除频道',
+        message: `确定删除频道「${ch.name}」？删除后所有成员将被移出。`,
+        confirmText: '删除频道',
+        danger: true
+    });
+    if (confirmed) {
+        socket.emit('delete-channel', ch.id);
+    }
 });
 
 // M40: 取消自动删除（v2.36）
@@ -4897,7 +4958,7 @@ confirmRenameBtn.addEventListener('click', (e) => {
     const target = renameTargetChannel; // BUGFIX: C5 改用闭包变量
     const name = renameChannelInput.value.trim();
     if (!name) {
-        alert('请输入新频道名称');
+        showAlert('请输入新频道名称');
         return;
     }
     if (target) {
@@ -4945,11 +5006,98 @@ joinPasswordInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') confirmJoinPasswordBtn.click();
 });
 
+// ====== v3.8.0: 语音舞台（进频道无人共享屏幕时展示成员头像、说话光环与快捷操作） ======
+const voiceStageEl = document.getElementById('voiceStage');
+const voiceStageGridEl = document.getElementById('voiceStageGrid');
+const voiceStageSubtitleEl = document.getElementById('voiceStageSubtitle');
+const voiceStageShareBtn = document.getElementById('voiceStageShareBtn');
+const voiceStagePullBtn = document.getElementById('voiceStagePullBtn');
+
+if (voiceStageShareBtn) {
+    voiceStageShareBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (toggleScreenShareBtn) toggleScreenShareBtn.click();
+    });
+}
+if (voiceStagePullBtn) {
+    voiceStagePullBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openPullUserModal();
+    });
+}
+
+function renderVoiceStage() {
+    if (!voiceStageEl || !voiceStageGridEl) return;
+    if (!currentChannel) {
+        voiceStageEl.classList.add('hidden');
+        return;
+    }
+    const screenVisible = screenShareContainer && !screenShareContainer.classList.contains('hidden');
+    voiceStageEl.classList.toggle('hidden', screenVisible);
+
+    const names = new Set();
+    if (userName) names.add(userName);
+    participants.forEach((_, name) => names.add(name));
+    if (Array.isArray(currentChannel.users)) {
+        currentChannel.users.forEach((u) => names.add(u));
+    }
+
+    const sorted = Array.from(names).sort((a, b) => {
+        if (a === userName) return -1;
+        if (b === userName) return 1;
+        return a.localeCompare(b);
+    });
+
+    if (voiceStageSubtitleEl) {
+        voiceStageSubtitleEl.textContent = `语音通话中 · ${sorted.length} 人在线`;
+    }
+
+    const frag = document.createDocumentFragment();
+    sorted.forEach((u) => {
+        const isSelf = u === userName;
+        const card = document.createElement('div');
+        card.className = 'voice-stage-card' + (speakingUsers.has(u) ? ' speaking' : '');
+        card.dataset.user = u;
+
+        const av = document.createElement('div');
+        av.className = 'voice-stage-avatar';
+        av.textContent = u.charAt(0).toUpperCase();
+
+        const nm = document.createElement('div');
+        nm.className = 'voice-stage-name';
+        nm.textContent = isSelf ? `${u} (你)` : u;
+
+        card.appendChild(av);
+        card.appendChild(nm);
+
+        if (!isSelf) {
+            card.classList.add('vol-clickable');
+            card.title = `点击调整 ${u} 的音量倍率`;
+            const pct = getUserVolumePct(u);
+            if (pct !== 100) {
+                const pill = document.createElement('span');
+                pill.className = 'voice-stage-vol-pill' + (pct > 100 ? ' is-boosted' : (pct <= 0 ? ' is-muted' : ''));
+                pill.textContent = formatVolumeMultiplierText(pct);
+                card.appendChild(pill);
+            }
+            card.addEventListener('click', (e) => {
+                e.stopPropagation();
+                openUserVolumePopover(u, av);
+            });
+        }
+        frag.appendChild(card);
+    });
+
+    voiceStageGridEl.innerHTML = '';
+    voiceStageGridEl.appendChild(frag);
+}
+
 function updateParticipantsDisplay() {
     if (!currentChannel) {
         channelPlaceholder.classList.remove('hidden');
         participantsContainer.classList.add('hidden');
         room.classList.add('no-channel');
+        renderVoiceStage();
         updateOnlineUserList();
         return;
     }
@@ -4958,39 +5106,57 @@ function updateParticipantsDisplay() {
     channelPlaceholder.classList.add('hidden');
     participantsContainer.classList.remove('hidden');
     
-    // 刷新侧边栏参与者列表
+    // 刷新语音舞台、侧边栏参与者列表与右侧在线区
+    renderVoiceStage();
     updateChannelList();
-    // 刷新右侧在线用户列表
     updateOnlineUserList();
 }
 
-// 更新右侧面板的在线用户列表（昵称 + IP）
-// - 未进频道: 显示全部在线用户（全局）
-// - 进频道后: 只显示当前频道成员（participants 不含自己，补上自己）
+// v3.8.0: 右侧在线用户区进频道后支持折叠，避免与左侧频道成员重复并释放聊天空间
+let onlineUsersManualExpanded = false;
+const onlineUsersSectionEl = document.getElementById('onlineUsersSection');
+const onlineUsersHeaderEl = document.getElementById('onlineUsersHeader');
+if (onlineUsersHeaderEl && onlineUsersSectionEl) {
+    onlineUsersHeaderEl.addEventListener('click', () => {
+        if (!onlineUsersSectionEl.classList.contains('in-channel-compact')) return;
+        onlineUsersManualExpanded = !onlineUsersManualExpanded;
+        onlineUsersSectionEl.classList.toggle('collapsed', !onlineUsersManualExpanded);
+    });
+}
+
+// 更新右侧面板的在线用户列表
+// - 未进频道: 展开显示全部在线用户（支持直接语音拉TA）
+// - 进频道后: 默认折叠为紧凑栏，展开仅显示「不在当前频道的可拉入在线好友」，不与左侧成员列表重复
 function updateOnlineUserList() {
     if (!onlineUsersList || !onlineUsersCount) return;
     
-    // 标题随模式切换
     const titleEl = document.getElementById('onlineUsersTitle');
-    if (titleEl) titleEl.textContent = currentChannel ? '频道成员' : '在线用户';
-    
     const entries = [];
+
     if (currentChannel) {
-        // 频道内：只显示当前频道成员
-        participants.forEach((data, name) => {
-            entries.push({ name, ip: data.ip || '', isSelf: name === userName });
-        });
-        if (!participants.has(userName)) {
-            entries.push({ name: userName, ip: '', isSelf: true });
+        if (titleEl) titleEl.textContent = '可拉入在线好友';
+        if (onlineUsersSectionEl) {
+            onlineUsersSectionEl.classList.add('in-channel-compact');
+            onlineUsersSectionEl.classList.toggle('collapsed', !onlineUsersManualExpanded);
         }
-    } else {
-        // 未进频道：显示全部在线用户
         globalOnlineUsers.forEach((data, name) => {
-            entries.push({ name, ip: data.ip || '', isSelf: name === userName });
+            if (name === userName) return;
+            if (participants.has(name)) return;
+            if (Array.isArray(currentChannel.users) && currentChannel.users.includes(name)) return;
+            entries.push({ name, ip: data.ip || '', isSelf: false, otherCh: getUserChannel(name) });
+        });
+    } else {
+        onlineUsersManualExpanded = false;
+        if (titleEl) titleEl.textContent = '在线用户';
+        if (onlineUsersSectionEl) {
+            onlineUsersSectionEl.classList.remove('in-channel-compact', 'collapsed');
+        }
+        globalOnlineUsers.forEach((data, name) => {
+            entries.push({ name, ip: data.ip || '', isSelf: name === userName, otherCh: getUserChannel(name) });
         });
     }
     
-    // 按自己排最前
+    // 按自己排最前，其次字母序
     entries.sort((a, b) => {
         if (a.isSelf) return -1;
         if (b.isSelf) return 1;
@@ -5000,12 +5166,16 @@ function updateOnlineUserList() {
     onlineUsersCount.textContent = entries.length;
     
     if (entries.length === 0) {
-        onlineUsersList.innerHTML = '<div class="online-users-empty">暂无在线用户</div>';
+        onlineUsersList.innerHTML = currentChannel
+            ? '<div class="online-users-empty">暂无其他可拉入好友</div>'
+            : '<div class="online-users-empty">暂无在线用户</div>';
+        renderIdleOnlineUsers();
+        if (typeof renderPullUserList === 'function') renderPullUserList();
         return;
     }
     
     const fragment = document.createDocumentFragment();
-    entries.forEach(({ name, ip, isSelf }) => {
+    entries.forEach(({ name, ip, isSelf, otherCh }) => {
         const item = document.createElement('div');
         item.className = 'online-user-item' + (isSelf ? ' is-self' : '');
         // M39: dataset.user 供语音检测高亮匹配
@@ -5032,7 +5202,12 @@ function updateOnlineUserList() {
         }
         info.appendChild(nameSpan);
         
-        if (ip) {
+        if (currentChannel) {
+            const subSpan = document.createElement('span');
+            subSpan.className = 'online-user-ip';
+            subSpan.textContent = otherCh ? `在「${otherCh.name}」中` : '空闲在线';
+            info.appendChild(subSpan);
+        } else if (ip) {
             const ipSpan = document.createElement('span');
             ipSpan.className = 'online-user-ip';
             ipSpan.textContent = ip;
@@ -5041,8 +5216,21 @@ function updateOnlineUserList() {
         
         item.appendChild(avatar);
         item.appendChild(info);
+        // v3.8.0: 频道内一键拉入好友
+        if (currentChannel && !isSelf) {
+            const pullBtn = document.createElement('button');
+            pullBtn.type = 'button';
+            pullBtn.className = 'online-user-call-btn';
+            pullBtn.title = `拉 ${name} 进入当前频道`;
+            pullBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg><span>拉入</span>';
+            pullBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                pullUserToChannel(name);
+            });
+            item.appendChild(pullBtn);
+        }
         // v3.2.0: 双方均不在频道中时，在桌面右侧在线用户列表也提供一键「语音拉TA」按钮
-        if (!currentChannel && !isSelf && !getUserChannel(name)) {
+        if (!currentChannel && !isSelf && !otherCh) {
             const callBtn = document.createElement('button');
             callBtn.type = 'button';
             callBtn.className = 'online-user-call-btn';
@@ -5464,6 +5652,7 @@ function showScreenShare(userId) {
         }
         screenShareContainer.classList.add('hidden');
         screenShareContainer.classList.remove('self-preview-paused');
+        renderVoiceStage();
         return;
     }
     
@@ -5473,6 +5662,7 @@ function showScreenShare(userId) {
     screenShareContainer.classList.remove('self-preview-paused');
     screenSharingUser.textContent = userId;
     syncInlinePipStream(userId);
+    renderVoiceStage();
 }
 
 function ensureSelfScreenPreviewPrompt() {
@@ -5991,7 +6181,7 @@ async function leaveChannel(opts = {}) {
 function createChannel() {
     const name = newChannelNameInput.value.trim();
     if (!name) {
-        alert('请输入频道名称');
+        showAlert('请输入频道名称');
         return;
     }
     // BUGFIX: L5 传递密码
@@ -6011,7 +6201,7 @@ function createChannel() {
 
 async function toggleAudio() {
     if (!currentChannel) {
-        alert('请先加入频道');
+        showAlert('请先加入频道');
         return;
     }
     
@@ -6261,8 +6451,8 @@ function updateSpeakingIndicators() {
             item.classList.toggle('speaking', speakingUsers.has(name));
         });
     }
-    // 频道参与者列表（主区）
-    document.querySelectorAll('.channel-participant-item').forEach(row => {
+    // 频道参与者列表（左侧栏）+ 语音舞台卡片
+    document.querySelectorAll('.channel-participant-item, .voice-stage-card').forEach(row => {
         const name = row.dataset.user;
         if (!name) return;
         row.classList.toggle('speaking', speakingUsers.has(name));
@@ -6368,7 +6558,7 @@ if (toggleCustomAudioBtn) {
     toggleCustomAudioBtn.addEventListener('click', (e) => {
         e.preventDefault();
         if (!currentChannel) {
-            alert('请先加入频道');
+            showAlert('请先加入频道');
             return;
         }
         // 动态创建文件输入以兼容 iOS Safari
@@ -6397,13 +6587,13 @@ function handleCustomAudioFile(e) {
     const ext = file.name.split('.').pop().toLowerCase();
     const supportedExts = ['mp3', 'wav', 'ogg', 'webm', 'm4a', 'aac', 'flac', 'opus'];
     if (!supportedTypes.includes(file.type) && !supportedExts.includes(ext)) {
-        alert('不支持的音频格式。支持的格式：MP3、WAV、OGG、WebM、M4A、AAC、FLAC、Opus');
+        showAlert('不支持的音频格式。支持的格式：MP3、WAV、OGG、WebM、M4A、AAC、FLAC、Opus');
         return;
     }
 
     // 检查文件大小（限制 30MB）
     if (file.size > 30 * 1024 * 1024) {
-        alert('文件太大，请选择 30MB 以内的音频文件');
+        showAlert('文件太大，请选择 30MB 以内的音频文件');
         return;
     }
 
@@ -6442,12 +6632,12 @@ function handleCustomAudioFile(e) {
                 '声道:', audioBuffer.numberOfChannels);
         } catch (err) {
             console.error('[CustomAudio] 解码失败:', err);
-            alert('音频解码失败: ' + (err.message || err));
+            showAlert('音频解码失败: ' + (err.message || err));
             cleanupCustomAudio();
         }
     };
     reader.onerror = () => {
-        alert('文件读取失败');
+        showAlert('文件读取失败');
         cleanupCustomAudio();
     };
     reader.readAsArrayBuffer(file);
@@ -6833,7 +7023,7 @@ function updateScreenShareButton() {
 
 async function toggleScreenShare() {
     if (!currentChannel) {
-        alert('请先加入频道');
+        showAlert('请先加入频道');
         return;
     }
     
@@ -6850,7 +7040,7 @@ async function startScreenShare() {
         // 对齐测试环境(v2.69)：零弹窗直接进系统选择器
         // （移除原 iOS 提示/确认 ×3 与 M18 共享范围 confirm 弹窗链）
         if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
-            alert('此浏览器不支持屏幕共享');
+            showAlert('此浏览器不支持屏幕共享');
             return;
         }
 
@@ -6875,7 +7065,7 @@ async function startScreenShare() {
         console.log('请求屏幕共享，约束:', constraints);
         
         if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
-            alert('您的浏览器不支持屏幕共享');
+            showAlert('您的浏览器不支持屏幕共享');
             return;
         }
         
@@ -6895,7 +7085,7 @@ async function startScreenShare() {
         }
         
         if (!screenStream) {
-            alert('未获取到屏幕流');
+            showAlert('未获取到屏幕流');
             return;
         }
         
@@ -6904,7 +7094,7 @@ async function startScreenShare() {
         console.log('视频轨道数量:', videoTracks.length, '音频轨道数量:', audioTracks.length);
         
         if (videoTracks.length === 0) {
-            alert('未找到视频轨道');
+            showAlert('未找到视频轨道');
             return;
         }
         
@@ -6983,11 +7173,11 @@ async function startScreenShare() {
         if (err && (err.name === 'NotAllowedError' || err.name === 'AbortError')) {
             // 用户取消选择器 → 静默（与测试环境一致）
         } else if (err && err.name === 'NotFoundError') {
-            alert('未找到可共享的屏幕');
+            showAlert('未找到可共享的屏幕');
         } else if (err && err.name === 'NotReadableError') {
-            alert('无法访问屏幕，请检查是否被其他应用占用');
+            showAlert('无法访问屏幕，请检查是否被其他应用占用');
         } else {
-            alert('无法共享屏幕' + (err && err.name ? '（' + err.name + '）' : ''));
+            showAlert('无法共享屏幕' + (err && err.name ? '（' + err.name + '）' : ''));
         }
     }
 }
@@ -8651,7 +8841,7 @@ async function handleChatFile(e) {
     if (!file) return;
     
     if (!currentChannel) {
-        alert('请先加入频道');
+        showAlert('请先加入频道');
         return;
     }
 
@@ -9005,8 +9195,32 @@ function openImageModal(imageUrl) {
 
 // ====== BUGFIX: R2/R3 Socket 重连 & 缺失事件处理 ======
 
+// ====== v3.8.0: 侧边栏底栏实时连接状态指示 ======
+function updateConnStatus(state, label) {
+    const el = document.getElementById('connStatusIndicator');
+    const txt = document.getElementById('connStatusText');
+    if (!el || !txt) return;
+    el.classList.remove('connected', 'reconnecting', 'disconnected');
+    el.classList.add(state);
+    txt.textContent = label;
+}
+updateConnStatus(socket.connected ? 'connected' : 'reconnecting', socket.connected ? '已连接' : '连接中...');
+
+socket.on('disconnect', () => {
+    updateConnStatus('disconnected', '已断开');
+});
+socket.on('connect_error', () => {
+    updateConnStatus('reconnecting', '重连中...');
+});
+if (socket.io) {
+    socket.io.on('reconnect_attempt', () => {
+        updateConnStatus('reconnecting', '重连中...');
+    });
+}
+
 // R2: 断线重连后自动重新登录和加入频道
 socket.on('connect', () => {
+    updateConnStatus('connected', '已连接');
     if (userName) {
         console.log('[R2] 重新连接，自动登录:', userName);
         socket.emit('login', userName);

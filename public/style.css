@@ -80,12 +80,12 @@ body {
 }
 
 .input-group input:focus {
-    border-color: #5865f2;
+    border-color: #5b5e66;
 }
 
 .primary-btn {
     padding: 14px;
-    background: #5865f2;
+    background: #5b5e66;
     color: white;
     border: none;
     border-radius: 8px;
@@ -100,7 +100,7 @@ body {
 }
 
 .primary-btn:hover {
-    background: #4752c4;
+    background: #474a51;
 }
 
 .primary-btn:active {
@@ -139,11 +139,11 @@ body {
 }
 
 .resize-handle-v:hover {
-    background: #5865f2;
+    background: #5b5e66;
 }
 
 .resize-handle-v:active {
-    background: #4752c4;
+    background: #474a51;
 }
 
 
@@ -347,7 +347,7 @@ body {
 }
 
 .channel-context-item:hover {
-    background: #5865f2;
+    background: #5b5e66;
     color: #ffffff;
 }
 
@@ -444,7 +444,7 @@ body {
     width: 32px;
     height: 32px;
     border-radius: 50%;
-    background: #5865f2;
+    background: #5b5e66;
     color: #fff;
     display: flex;
     align-items: center;
@@ -561,7 +561,7 @@ body {
 .avatar-icon {
     width: 44px;
     height: 44px;
-    background: #5865f2;
+    background: #5b5e66;
     border-radius: 50%;
     display: flex;
     align-items: center;
@@ -1063,7 +1063,7 @@ body {
     align-items: center;
     gap: 8px;
     padding: 12px 24px;
-    background: #5865f2;
+    background: #5b5e66;
     color: #ffffff;
     border: none;
     border-radius: 8px;
@@ -1075,7 +1075,7 @@ body {
 }
 
 .placeholder-btn:hover {
-    background: #4752c4;
+    background: #474a51;
 }
 
 .placeholder-btn:active {
@@ -1182,7 +1182,7 @@ body {
     margin-top: 8px;
     padding: 9px 14px;
     border-radius: 8px;
-    background: #5865f2;
+    background: #5b5e66;
     color: #ffffff;
     font-size: 14px;
     font-weight: 700;
@@ -1648,7 +1648,7 @@ body {
     width: 24px;
     height: 24px;
     border-radius: 50%;
-    background: #5865f2;
+    background: #5b5e66;
     color: #fff;
     display: flex;
     align-items: center;
@@ -1722,7 +1722,7 @@ body {
 .participant-avatar {
     width: 70px;
     height: 70px;
-    background: #5865f2;
+    background: #5b5e66;
     border-radius: 50%;
     display: flex;
     align-items: center;
@@ -1967,7 +1967,7 @@ body {
 }
 
 .modal-input:focus {
-    border-color: #5865f2;
+    border-color: #5b5e66;
 }
 
 .modal-footer {
@@ -1996,7 +1996,7 @@ body {
 
 .btn-primary {
     padding: 12px 24px;
-    background: #5865f2;
+    background: #5b5e66;
     border: none;
     color: white;
     cursor: pointer;
@@ -2007,7 +2007,7 @@ body {
 }
 
 .btn-primary:active {
-    background: #4752c4;
+    background: #474a51;
 }
 
 @media only screen and (max-width: 768px) {
@@ -2326,7 +2326,7 @@ body {
     width: 28px;
     height: 28px;
     border-radius: 50%;
-    background: #5865f2;
+    background: #5b5e66;
     color: #fff;
     font-size: 13px;
     font-weight: 600;
@@ -2492,9 +2492,9 @@ body {
 }
 
 .chat-message.self .chat-message-content {
-    background: #5865f2;
+    background: #5b5e66;
     color: #ffffff;
-    border-color: #4752c4;
+    border-color: #474a51;
     border-top-right-radius: 4px;
 }
 
@@ -2589,7 +2589,7 @@ body {
     height: 64px;
     border-radius: 8px;
     overflow: hidden;
-    border: 2px solid #5865f2;
+    border: 2px solid #5b5e66;
     flex-shrink: 0;
 }
 
@@ -2736,7 +2736,7 @@ body {
     width: 24px;
     height: 24px;
     border-radius: 50%;
-    background: #5865f2;
+    background: #5b5e66;
     color: white;
     font-size: 12px;
     font-weight: 600;
@@ -2822,7 +2822,7 @@ body {
 }
 .schedule-custom button {
     padding: 6px 12px;
-    background: #5865f2;
+    background: #5b5e66;
     border: none;
     border-radius: 6px;
     color: white;
@@ -2890,13 +2890,13 @@ body {
 }
 
 .chat-input:focus {
-    border-color: #5865f2;
+    border-color: #5b5e66;
 }
 
 .chat-send-btn {
     width: 40px;
     height: 40px;
-    background: #5865f2;
+    background: #5b5e66;
     border: none;
     border-radius: 8px;
     color: white;
@@ -2909,7 +2909,7 @@ body {
 }
 
 .chat-send-btn:active {
-    background: #4752c4;
+    background: #474a51;
 }
 
 .chat-send-btn svg {
@@ -2963,7 +2963,7 @@ body {
     border: none;
     border-radius: 8px;
     padding: 10px 14px;
-    background: #5865f2;
+    background: #5b5e66;
     color: #ffffff;
     font-size: 14px;
     font-weight: 700;
@@ -3640,7 +3640,7 @@ body {
         width: 32px;
         height: 32px;
         border-radius: 50%;
-        background: #5865f2;
+        background: #5b5e66;
         color: #ffffff;
         font-size: 14px;
         font-weight: 600;
@@ -4462,7 +4462,7 @@ body {
 }
 
 .screen-remote-control-btn:hover {
-    background: #5865f2;
+    background: #5b5e66;
 }
 
 .screen-remote-control-btn svg {
@@ -7696,8 +7696,400 @@ html.ios-device .screen-stop-view-btn {
     color: #f87171;
 }
 
-/* 桌面端（>1024px）保持原有共享最大化行为 */
+/* ==========================================================================
+   v3.8.0 全面 UI 逻辑优化（P0 重叠修复 + 语音舞台 + 单行顶栏 + 侧栏状态底栏 + 毛玻璃弹窗）
+   ========================================================================== */
+:root {
+    --z-stage: 10;
+    --z-controls: 400;
+    --z-sidebar: 410;
+    --z-chat: 420;
+    --z-popover: 640;
+    --z-pip: 620;
+    --z-modal: 2000;
+    --z-toast: 99999;
+}
+
+/* P0.1: 旧「缩小」按钮已由双引擎画中画（#screenPipBtn）完全替代，统一隐藏消除竖屏 100% 重叠 */
+.screen-minimize-btn {
+    display: none !important;
+}
+
+/* P1.3: 语音舞台（进频道无人共享屏幕时居中展示实时通话成员与快捷操作） */
+.voice-stage {
+    width: 100%;
+    height: 100%;
+    min-height: 240px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 24px;
+    padding: 20px 16px 28px;
+    box-sizing: border-box;
+    animation: voiceStageFadeIn 0.22s ease;
+}
+.voice-stage.hidden,
+.participants-container:has(.screen-share-container:not(.hidden)) .voice-stage {
+    display: none !important;
+}
+@keyframes voiceStageFadeIn {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+.voice-stage-header {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+}
+.voice-stage-live-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #4ade80;
+    box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.18);
+    flex-shrink: 0;
+}
+.voice-stage-subtitle {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--g-txt-1, #a9acb2);
+    letter-spacing: 0.2px;
+}
+.voice-stage-grid {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    max-width: 680px;
+    width: 100%;
+}
+.voice-stage-card {
+    position: relative;
+    width: 118px;
+    padding: 16px 10px 14px;
+    border-radius: 18px;
+    background: rgba(42, 43, 46, 0.72);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    transition: transform 0.16s ease, border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.voice-stage-card.vol-clickable {
+    cursor: pointer;
+}
+.voice-stage-card.vol-clickable:hover {
+    background: rgba(52, 53, 57, 0.86);
+    border-color: rgba(255, 255, 255, 0.18);
+    transform: translateY(-2px);
+}
+.voice-stage-card.speaking {
+    border-color: rgba(74, 222, 128, 0.55);
+    box-shadow: 0 0 0 2px rgba(74, 222, 128, 0.22), 0 8px 24px rgba(0, 0, 0, 0.32);
+}
+.voice-stage-avatar {
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.11);
+    border: 2px solid rgba(255, 255, 255, 0.12);
+    color: #f4f5f7;
+    font-size: 21px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.voice-stage-card.speaking .voice-stage-avatar {
+    border-color: #4ade80;
+    box-shadow: 0 0 0 5px rgba(74, 222, 128, 0.16);
+}
+.voice-stage-name {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--g-txt-0, #f0f1f3);
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: center;
+}
+.voice-stage-vol-pill {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    font-size: 10px;
+    font-weight: 600;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.10);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: #d8dae0;
+    line-height: 15px;
+}
+.voice-stage-vol-pill.is-boosted {
+    background: rgba(245, 165, 36, 0.18);
+    border-color: rgba(245, 165, 36, 0.36);
+    color: #f5a524;
+}
+.voice-stage-vol-pill.is-muted {
+    background: rgba(248, 113, 113, 0.18);
+    border-color: rgba(248, 113, 113, 0.36);
+    color: #f87171;
+}
+.voice-stage-actions {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+.voice-stage-action-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 36px;
+    padding: 0 16px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--g-txt-0, #f0f1f3);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+.voice-stage-action-btn:hover {
+    background: rgba(255, 255, 255, 0.13);
+    border-color: rgba(255, 255, 255, 0.20);
+}
+.voice-stage-action-btn:active {
+    transform: scale(0.96);
+}
+@media (max-width: 480px) {
+    .voice-stage {
+        gap: 16px;
+        padding: 12px 12px 20px;
+    }
+    .voice-stage-card {
+        width: 98px;
+        padding: 12px 8px 10px;
+        border-radius: 14px;
+    }
+    .voice-stage-avatar {
+        width: 46px;
+        height: 46px;
+        font-size: 18px;
+    }
+}
+
+/* P1.4: 桌面端右侧在线用户区进频道后折叠为「可拉入在线好友」紧凑头，把高度还给聊天区 */
+.online-users-header-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.online-users-chevron {
+    display: none;
+    color: var(--g-txt-2, #72757c);
+    transition: transform 0.18s ease;
+}
+.online-users-section.in-channel-compact .online-users-header {
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.online-users-section.in-channel-compact .online-users-header:hover {
+    background: rgba(255, 255, 255, 0.04);
+}
+.online-users-section.in-channel-compact .online-users-chevron {
+    display: inline-block;
+}
+.online-users-section.in-channel-compact.collapsed .online-users-chevron {
+    transform: rotate(-90deg);
+}
+.online-users-section.in-channel-compact.collapsed .online-users-list {
+    display: none;
+}
+.online-users-section.in-channel-compact.collapsed {
+    max-height: none;
+    flex-shrink: 0;
+}
+
+/* P2.8: 左侧边栏底栏（实时连接状态指示灯 + 版本号） */
+.sidebar-footer {
+    margin-top: auto;
+    padding: 10px 14px;
+    padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid rgba(255, 255, 255, 0.07);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-shrink: 0;
+    background: rgba(24, 25, 28, 0.45);
+}
+.conn-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    color: var(--g-txt-1, #a9acb2);
+    user-select: none;
+}
+.conn-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #4ade80;
+    box-shadow: 0 0 0 2px rgba(74, 222, 128, 0.2);
+    flex-shrink: 0;
+}
+.conn-status.reconnecting .conn-dot {
+    background: #f5a524;
+    box-shadow: 0 0 0 2px rgba(245, 165, 36, 0.25);
+    animation: connPulse 1.1s ease-in-out infinite;
+}
+.conn-status.reconnecting {
+    color: #f5a524;
+}
+.conn-status.disconnected .conn-dot {
+    background: #f87171;
+    box-shadow: 0 0 0 2px rgba(248, 113, 113, 0.24);
+}
+.conn-status.disconnected {
+    color: #f87171;
+}
+@keyframes connPulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.85); }
+}
+.sidebar-version-tag {
+    font-size: 11px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--g-txt-2, #72757c);
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    user-select: none;
+}
+
+/* P2.7: 统一毛玻璃确认弹窗 + Toast 警告色 */
+.confirm-modal-content {
+    max-width: 380px;
+}
+.confirm-modal-message {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--g-txt-0, #f0f1f3);
+}
+.btn-danger {
+    padding: 9px 18px;
+    border-radius: 10px;
+    border: 1px solid rgba(248, 113, 113, 0.45);
+    background: rgba(239, 68, 68, 0.88);
+    color: #ffffff;
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+.btn-danger:hover {
+    background: #ef4444;
+}
+.chat-toast.toast-warn {
+    border-color: rgba(245, 165, 36, 0.38);
+    color: #fde68a;
+}
+
+/* P2.9: 触控设备麦克风/扬声器按钮微弱长按提示角标 + 长按缩放反馈 */
+@media (hover: none) {
+    #micControlWrapper::after,
+    #speakerControlWrapper::after {
+        content: '';
+        position: absolute;
+        top: 4px;
+        right: 4px;
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: rgba(240, 241, 243, 0.45);
+        pointer-events: none;
+        transition: opacity 0.15s ease, transform 0.15s ease;
+    }
+    #micControlWrapper.active::after,
+    #speakerControlWrapper.active::after {
+        opacity: 0;
+    }
+    .control-btn-wrapper.long-press-pop > .control-btn {
+        transform: scale(0.92);
+    }
+}
+
+/* P1.6: 普通手机竖屏（含 iPhone 390×844）收拢双顶栏为单行毛玻璃顶栏，释放约 48px 纵向空间 */
+@media only screen and (max-width: 768px) and (orientation: portrait) {
+    .mobile-header {
+        height: 12px !important;
+        min-height: 12px !important;
+        padding: 0 !important;
+        background: #1c1d20 !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        border-bottom: none !important;
+        z-index: 1 !important;
+        pointer-events: none !important;
+    }
+    .mobile-header .mobile-user-info,
+    .mobile-header .mobile-logout-btn {
+        display: none !important;
+    }
+    .sidebar-toggle {
+        top: calc(env(safe-area-inset-top, 0px) + 12px) !important;
+        left: max(10px, env(safe-area-inset-left, 0px)) !important;
+    }
+    .current-channel {
+        padding-top: calc(env(safe-area-inset-top, 0px) + 12px) !important;
+    }
+    .channel-header {
+        height: 44px;
+        min-height: 44px;
+        padding-left: calc(max(10px, env(safe-area-inset-left, 0px)) + 48px);
+        padding-right: max(8px, env(safe-area-inset-right, 0px));
+        margin-bottom: 10px;
+    }
+}
+
+/* 桌面端（>1024px）保持原有共享最大化行为 + P0.2 隐藏移动端横竖屏按钮 + P1.5 隐藏顶栏重复挂断按钮 */
 @media (min-width: 1025px) {
+  .screen-orientation-btn {
+    display: none !important;
+  }
+  .screen-stop-view-btn {
+    right: 116px !important;
+  }
+  #leaveChannelBtn {
+    display: none !important;
+  }
   .participants-container:has(.screen-share-container:not(.hidden)) {
     position: static;
     margin-top: 0;
