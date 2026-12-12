@@ -215,6 +215,36 @@ function syncUserVolumeUIElements(targetUser) {
             muteBtn.title = isMuted ? `取消静音 ${targetUser}` : `静音 ${targetUser}`;
         }
     });
+    // v3.7.1: 同步浮层内预设按钮高亮
+    if (userVolumePopoverEl && userVolumePopoverTarget === targetUser) {
+        userVolumePopoverEl.querySelectorAll('.user-vol-preset-btn').forEach((btn) => {
+            btn.classList.toggle('active', Number(btn.dataset.pct) === pct);
+        });
+    }
+    // v3.7.1: 同步左侧频道成员行上的非 1.0x 倍率徽标（拖动滑块时不重建列表）
+    document.querySelectorAll('.channel-participant-item').forEach((row) => {
+        if (row.dataset.user !== targetUser || targetUser === userName) return;
+        let pill = row.querySelector('.channel-participant-vol-pill');
+        if (pct === 100) {
+            if (pill) pill.remove();
+            return;
+        }
+        if (!pill) {
+            pill = document.createElement('span');
+            pill.className = 'channel-participant-vol-pill';
+            pill.title = `点击调整 ${targetUser} 的音量倍率`;
+            pill.addEventListener('click', (e) => {
+                e.stopPropagation();
+                openUserVolumePopover(targetUser, row.querySelector('.channel-participant-avatar') || row);
+            });
+            const shareBadge = row.querySelector('.channel-participant-badge');
+            if (shareBadge) row.insertBefore(pill, shareBadge);
+            else row.appendChild(pill);
+        }
+        pill.textContent = formatVolumeMultiplierText(pct);
+        pill.classList.toggle('is-boosted', isBoosted);
+        pill.classList.toggle('is-muted', isMuted);
+    });
 }
 
 function setUserVolumePct(targetUser, rawPct, options = {}) {
@@ -304,6 +334,158 @@ function createUserVolumeControlEl(targetUser) {
         : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>';
     return wrap;
 }
+
+// ====== v3.7.1: 左侧频道成员头像点击弹出单人音量浮层 ======
+let userVolumePopoverEl = null;
+let userVolumePopoverTarget = null;
+
+function closeUserVolumePopover() {
+    if (userVolumePopoverEl) {
+        userVolumePopoverEl.classList.add('hidden');
+        delete userVolumePopoverEl.dataset.user;
+    }
+    userVolumePopoverTarget = null;
+    document.querySelectorAll('.channel-participant-item.vol-popover-open').forEach((el) => {
+        el.classList.remove('vol-popover-open');
+    });
+}
+
+function positionUserVolumePopover(anchorEl) {
+    if (!userVolumePopoverEl || !anchorEl) return;
+    const vw = window.innerWidth || document.documentElement.clientWidth || 390;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 844;
+    const rect = anchorEl.getBoundingClientRect();
+    const popW = userVolumePopoverEl.offsetWidth || 268;
+    const popH = userVolumePopoverEl.offsetHeight || 136;
+    const margin = 12;
+
+    let left;
+    let top;
+    const sidebarEl = anchorEl.closest('.sidebar-left');
+    const sidebarRight = sidebarEl ? sidebarEl.getBoundingClientRect().right : rect.right;
+
+    // 宽屏或抽屉右侧空间足够时，贴在侧边栏右侧弹出，不遮挡成员列表
+    if (vw > 768 && sidebarRight + 10 + popW + margin <= vw) {
+        left = sidebarRight + 10;
+        top = Math.max(margin, Math.min(vh - popH - margin, rect.top - 12));
+    } else {
+        // 窄屏 / 手机 / iPhone Duo 竖屏：在头像正下方（或上方）弹出并水平钳位到视口内
+        left = Math.max(margin, Math.min(vw - popW - margin, rect.left));
+        if (rect.bottom + 8 + popH <= vh - margin) {
+            top = rect.bottom + 8;
+        } else {
+            top = Math.max(margin, rect.top - popH - 8);
+        }
+    }
+    userVolumePopoverEl.style.left = Math.round(left) + 'px';
+    userVolumePopoverEl.style.top = Math.round(top) + 'px';
+}
+
+function openUserVolumePopover(targetUser, anchorEl) {
+    if (!targetUser || targetUser === userName) return;
+    if (
+        userVolumePopoverTarget === targetUser &&
+        userVolumePopoverEl &&
+        !userVolumePopoverEl.classList.contains('hidden')
+    ) {
+        closeUserVolumePopover();
+        return;
+    }
+
+    if (!userVolumePopoverEl) {
+        userVolumePopoverEl = document.createElement('div');
+        userVolumePopoverEl.id = 'userVolumePopover';
+        userVolumePopoverEl.className = 'user-volume-popover hidden';
+        userVolumePopoverEl.setAttribute('role', 'dialog');
+        userVolumePopoverEl.setAttribute('aria-label', '单人音量控制');
+        userVolumePopoverEl.addEventListener('click', (e) => e.stopPropagation());
+        userVolumePopoverEl.addEventListener('pointerdown', (e) => e.stopPropagation());
+        document.body.appendChild(userVolumePopoverEl);
+    }
+
+    userVolumePopoverTarget = targetUser;
+    userVolumePopoverEl.dataset.user = targetUser;
+    userVolumePopoverEl.innerHTML = '';
+
+    // 头部：头像 + 用户名 + 关闭按钮
+    const header = document.createElement('div');
+    header.className = 'user-vol-pop-header';
+
+    const av = document.createElement('div');
+    av.className = 'user-vol-pop-avatar';
+    av.textContent = targetUser.charAt(0).toUpperCase();
+
+    const title = document.createElement('div');
+    title.className = 'user-vol-pop-title';
+    title.textContent = `${targetUser} 音量倍率`;
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'user-vol-pop-close';
+    closeBtn.title = '关闭';
+    closeBtn.setAttribute('aria-label', '关闭');
+    closeBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>';
+    closeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeUserVolumePopover();
+    });
+
+    header.appendChild(av);
+    header.appendChild(title);
+    header.appendChild(closeBtn);
+    userVolumePopoverEl.appendChild(header);
+
+    // 滑块 + 静音按钮 + 重置徽标
+    userVolumePopoverEl.appendChild(createUserVolumeControlEl(targetUser));
+
+    // 快捷倍率预设（0.5x ~ 3.0x）
+    const presetsRow = document.createElement('div');
+    presetsRow.className = 'user-vol-pop-presets';
+    const curPct = getUserVolumePct(targetUser);
+    [50, 100, 150, 200, 300].forEach((p) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'user-vol-preset-btn' + (curPct === p ? ' active' : '');
+        btn.dataset.pct = String(p);
+        btn.textContent = (p / 100).toFixed(1) + 'x';
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            setUserVolumePct(targetUser, p);
+        });
+        presetsRow.appendChild(btn);
+    });
+    userVolumePopoverEl.appendChild(presetsRow);
+
+    // 高亮当前左侧成员行
+    document.querySelectorAll('.channel-participant-item').forEach((row) => {
+        row.classList.toggle('vol-popover-open', row.dataset.user === targetUser);
+    });
+
+    userVolumePopoverEl.classList.remove('hidden');
+    positionUserVolumePopover(anchorEl);
+}
+
+// 点击浮层外部 / 按 ESC / 窗口尺寸变化时自动关闭单人音量浮层
+document.addEventListener('pointerdown', (e) => {
+    if (!userVolumePopoverTarget) return;
+    if (
+        e.target.closest('#userVolumePopover') ||
+        e.target.closest('.channel-participant-avatar.vol-clickable') ||
+        e.target.closest('.channel-participant-vol-pill') ||
+        e.target.closest('.channel-participant-item.vol-clickable-row')
+    ) {
+        return;
+    }
+    closeUserVolumePopover();
+});
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && userVolumePopoverTarget) {
+        closeUserVolumePopover();
+    }
+});
+window.addEventListener('resize', () => {
+    if (userVolumePopoverTarget) closeUserVolumePopover();
+});
 
 // 任意用户交互自动唤醒远端 Web Audio 播放上下文（兼容 iOS Safari / Chrome 自动播放策略）
 ['pointerdown', 'touchend', 'click', 'keydown'].forEach((evName) => {
@@ -1814,9 +1996,6 @@ function buildMobileMembersList() {
         label.textContent = name + (isSelf ? '（你）' : '');
         item.appendChild(avatar);
         item.appendChild(label);
-        if (!isSelf) {
-            item.appendChild(createUserVolumeControlEl(name));
-        }
         mobileMembersList.appendChild(item);
     });
     mobileMembersBadge.textContent = names.size;
@@ -4305,6 +4484,7 @@ function toggleSidebar() {
 }
 
 function closeSidebar() {
+    closeUserVolumePopover();
     if (isDrawerOrMobile() && (sidebarOpen || sidebar.classList.contains('open'))) {
         sidebarOpen = false;
         sidebar.classList.remove('open');
@@ -4530,6 +4710,31 @@ function updateChannelList() {
                 
                 row.appendChild(avatar);
                 row.appendChild(name);
+
+                // v3.7.1: 左侧频道内其他成员头像点击弹出单人音量倍率浮层
+                if (!isSelf) {
+                    avatar.classList.add('vol-clickable');
+                    avatar.title = `点击调整 ${u} 的音量倍率`;
+                    avatar.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        openUserVolumePopover(u, avatar);
+                    });
+                    if (userVolumePopoverTarget === u) {
+                        row.classList.add('vol-popover-open');
+                    }
+                    const uPct = getUserVolumePct(u);
+                    if (uPct !== 100) {
+                        const volPill = document.createElement('span');
+                        volPill.className = 'channel-participant-vol-pill' + (uPct > 100 ? ' is-boosted' : (uPct <= 0 ? ' is-muted' : ''));
+                        volPill.textContent = formatVolumeMultiplierText(uPct);
+                        volPill.title = `点击调整 ${u} 的音量倍率`;
+                        volPill.addEventListener('click', (e) => {
+                            e.stopPropagation();
+                            openUserVolumePopover(u, avatar);
+                        });
+                        row.appendChild(volPill);
+                    }
+                }
                 
                 // 共享/观看标记
                 if (isViewing) {
@@ -4544,17 +4749,27 @@ function updateChannelList() {
                     row.appendChild(badge);
                 }
                 
-                // 点击切换观看
+                // 点击切换观看（共享中）；否则非自己成员点击整行也可打开单人音量浮层
                 if (isSharing && screenStreams.has(u)) {
                     row.addEventListener('click', (e) => {
                         e.stopPropagation();
                         switchScreenView(u);
+                    });
+                } else if (!isSelf) {
+                    row.classList.add('vol-clickable-row');
+                    row.title = `点击调整 ${u} 的音量倍率`;
+                    row.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        openUserVolumePopover(u, avatar);
                     });
                 }
                 
                 participantsRow.appendChild(row);
             });
             item.appendChild(participantsRow);
+            if (userVolumePopoverTarget && !channel.users.includes(userVolumePopoverTarget)) {
+                closeUserVolumePopover();
+            }
         }
         
         item.addEventListener('click', () => {
@@ -4575,6 +4790,7 @@ function updateChannelList() {
         // 长按菜单（移动端）
         let longPressTimer = null;
         item.addEventListener('touchstart', (e) => {
+            if (e.target.closest('.channel-participant-item')) return;
             longPressTimer = setTimeout(() => {
                 e.preventDefault();
                 const touch = e.touches[0];
@@ -4825,11 +5041,6 @@ function updateOnlineUserList() {
         
         item.appendChild(avatar);
         item.appendChild(info);
-        // v3.7.0: 频道内为其他成员提供单人音量倍率控制（0%~300% / 0.0x~3.0x）
-        if (currentChannel && !isSelf) {
-            item.classList.add('has-user-volume');
-            item.appendChild(createUserVolumeControlEl(name));
-        }
         // v3.2.0: 双方均不在频道中时，在桌面右侧在线用户列表也提供一键「语音拉TA」按钮
         if (!currentChannel && !isSelf && !getUserChannel(name)) {
             const callBtn = document.createElement('button');
@@ -5729,6 +5940,7 @@ async function leaveChannel(opts = {}) {
     const prevChannelName = currentChannel.name;
 
     // RC (v2.67): 离开频道前重置远程控制与画中画状态（服务端会在 leave 时清理会话）
+    closeUserVolumePopover();
     exitScreenPip({ keepHidden: true });
     rcResetAll();
     closePullUserModal();

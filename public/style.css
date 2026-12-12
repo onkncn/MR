@@ -7411,27 +7411,161 @@ html.ios-device .screen-stop-view-btn {
     }
 }
 
-/* ====== v3.7.0 频道单人音量倍率控制条（桌面右侧成员列表 + 移动端/Duo 成员面板共用） ====== */
-.online-user-item.has-user-volume {
-    flex-wrap: wrap;
-    row-gap: 8px;
+/* ====== v3.7.1 左侧频道成员头像弹出单人音量倍率浮层（中性灰毛玻璃） ====== */
+.channel-participant-avatar.vol-clickable {
+    cursor: pointer;
+    transition: transform 0.14s ease, box-shadow 0.16s ease;
 }
-.mobile-member-item.has-user-volume {
-    flex-wrap: wrap;
-    row-gap: 10px;
-    padding: 10px 12px;
+.channel-participant-avatar.vol-clickable:hover {
+    transform: scale(1.07);
+    box-shadow: 0 0 0 2px rgba(240, 241, 243, 0.35);
 }
-.user-vol-control {
-    flex: 1 0 100%;
+.channel-participant-item.vol-popover-open {
+    background: rgba(255, 255, 255, 0.08);
+}
+.channel-participant-item.vol-clickable-row {
+    cursor: pointer;
+}
+.channel-participant-vol-pill {
+    font-size: 10px;
+    font-weight: 600;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.10);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: #d8dae0;
+    cursor: pointer;
+    flex-shrink: 0;
+    line-height: 16px;
+}
+.channel-participant-vol-pill.is-boosted {
+    background: rgba(245, 165, 36, 0.16);
+    border-color: rgba(245, 165, 36, 0.36);
+    color: #f5a524;
+}
+.channel-participant-vol-pill.is-muted {
+    background: rgba(248, 113, 113, 0.16);
+    border-color: rgba(248, 113, 113, 0.36);
+    color: #f87171;
+}
+
+.user-volume-popover {
+    position: fixed;
+    z-index: 640;
+    width: 268px;
+    max-width: calc(100vw - 24px);
+    padding: 12px 14px 13px;
+    border-radius: 16px;
+    background: rgba(34, 35, 38, 0.94);
+    backdrop-filter: blur(22px) saturate(115%);
+    -webkit-backdrop-filter: blur(22px) saturate(115%);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 14px 38px rgba(0, 0, 0, 0.56);
+    color: var(--g-txt-0, #f0f1f3);
+    box-sizing: border-box;
+    animation: userVolPopIn 0.15s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.user-volume-popover.hidden {
+    display: none !important;
+}
+@keyframes userVolPopIn {
+    from {
+        opacity: 0;
+        transform: translateY(4px) scale(0.96);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+.user-vol-pop-header {
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 4px 2px 2px;
+    margin-bottom: 10px;
+}
+.user-vol-pop-avatar {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: #f4f5f7;
+    font-size: 12px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+.user-vol-pop-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: #f0f1f3;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.user-vol-pop-close {
+    width: 26px;
+    height: 26px;
+    border-radius: 999px;
+    border: none;
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--g-txt-1, #a9acb2);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    flex-shrink: 0;
+}
+.user-vol-pop-close:hover {
+    background: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+}
+.user-vol-pop-presets {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 5px;
+    margin-top: 10px;
+}
+.user-vol-preset-btn {
+    height: 26px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--g-txt-1, #a9acb2);
+    font-size: 11px;
+    font-weight: 500;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    cursor: pointer;
+    padding: 0;
+    transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+.user-vol-preset-btn:hover {
+    background: rgba(255, 255, 255, 0.12);
+    color: #f4f5f7;
+}
+.user-vol-preset-btn.active {
+    background: rgba(255, 255, 255, 0.18);
+    border-color: rgba(255, 255, 255, 0.28);
+    color: #ffffff;
+}
+.user-vol-control {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 2px 0;
     box-sizing: border-box;
 }
 .user-vol-mute-btn {
-    width: 28px;
-    height: 28px;
+    width: 30px;
+    height: 30px;
     border-radius: 8px;
     border: 1px solid rgba(255, 255, 255, 0.08);
     background: rgba(255, 255, 255, 0.06);
@@ -7496,8 +7630,8 @@ html.ios-device .screen-stop-view-btn {
 .user-vol-slider::-webkit-slider-thumb {
     -webkit-appearance: none;
     appearance: none;
-    width: 16px;
-    height: 16px;
+    width: 18px;
+    height: 18px;
     border-radius: 50%;
     background: #f4f5f7;
     border: 2px solid #222327;
@@ -7506,11 +7640,11 @@ html.ios-device .screen-stop-view-btn {
     transition: transform 0.12s ease;
 }
 .user-vol-slider:active::-webkit-slider-thumb {
-    transform: scale(1.16);
+    transform: scale(1.14);
 }
 .user-vol-slider::-moz-range-thumb {
-    width: 16px;
-    height: 16px;
+    width: 18px;
+    height: 18px;
     border-radius: 50%;
     background: #f4f5f7;
     border: 2px solid #222327;
@@ -7529,8 +7663,8 @@ html.ios-device .screen-stop-view-btn {
     border-radius: 1px;
 }
 .user-vol-badge {
-    min-width: 46px;
-    height: 24px;
+    min-width: 48px;
+    height: 26px;
     padding: 0 7px;
     border-radius: 999px;
     border: 1px solid rgba(255, 255, 255, 0.08);
@@ -7560,20 +7694,6 @@ html.ios-device .screen-stop-view-btn {
     background: rgba(248, 113, 113, 0.15);
     border-color: rgba(248, 113, 113, 0.30);
     color: #f87171;
-}
-.mobile-member-item .user-vol-mute-btn {
-    width: 34px;
-    height: 34px;
-    border-radius: 10px;
-}
-.mobile-member-item .user-vol-slider::-webkit-slider-thumb {
-    width: 20px;
-    height: 20px;
-}
-.mobile-member-item .user-vol-badge {
-    min-width: 50px;
-    height: 28px;
-    font-size: 12px;
 }
 
 /* 桌面端（>1024px）保持原有共享最大化行为 */
