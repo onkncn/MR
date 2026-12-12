@@ -875,7 +875,7 @@ body {
     border-color: rgba(255, 255, 255, 0.18);
 }
 
-/* 麦克风 100% 原始增益刻度线（0~300% 的 1/3 处） */
+/* 麦克风 100% 原始增益刻度线（0~300% 的 1/3 处）；扬声器 0~200% 为 50% 处 */
 .volume-tick-100 {
     position: absolute;
     left: 4px;
@@ -886,6 +886,9 @@ body {
     border-radius: 1px;
     z-index: 2;
     pointer-events: none;
+}
+.volume-control[data-slider-kind="speaker"] .volume-tick-100 {
+    bottom: 50%;
 }
 
 .volume-slider-fill {
@@ -6084,7 +6087,7 @@ body {
     background: rgba(8, 10, 14, 0.56);
     backdrop-filter: blur(6px);
     -webkit-backdrop-filter: blur(6px);
-    z-index: 460;
+    z-index: 560;
 }
 .mobile-members-overlay.hidden {
     display: none;
@@ -7406,6 +7409,171 @@ html.ios-device .screen-stop-view-btn {
         width: 204px;
         border-radius: 12px;
     }
+}
+
+/* ====== v3.7.0 频道单人音量倍率控制条（桌面右侧成员列表 + 移动端/Duo 成员面板共用） ====== */
+.online-user-item.has-user-volume {
+    flex-wrap: wrap;
+    row-gap: 8px;
+}
+.mobile-member-item.has-user-volume {
+    flex-wrap: wrap;
+    row-gap: 10px;
+    padding: 10px 12px;
+}
+.user-vol-control {
+    flex: 1 0 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 2px 2px;
+    box-sizing: border-box;
+}
+.user-vol-mute-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--g-txt-1, #a9acb2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    padding: 0;
+    transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+.user-vol-mute-btn:hover {
+    background: rgba(255, 255, 255, 0.12);
+    color: var(--g-txt-0, #f0f1f3);
+}
+.user-vol-mute-btn.muted {
+    background: rgba(248, 113, 113, 0.16);
+    border-color: rgba(248, 113, 113, 0.34);
+    color: #f87171;
+}
+.user-vol-mute-btn svg {
+    width: 15px;
+    height: 15px;
+}
+.user-vol-slider-wrap {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 28px;
+    display: flex;
+    align-items: center;
+}
+.user-vol-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 6px;
+    border-radius: 999px;
+    background: linear-gradient(
+        to right,
+        rgba(240, 241, 243, 0.82) 0%,
+        rgba(240, 241, 243, 0.82) var(--uvol-pct, 33.33%),
+        rgba(255, 255, 255, 0.12) var(--uvol-pct, 33.33%),
+        rgba(255, 255, 255, 0.12) 100%
+    );
+    outline: none;
+    cursor: pointer;
+    margin: 0;
+    touch-action: pan-y;
+}
+.user-vol-slider.is-boosted {
+    background: linear-gradient(
+        to right,
+        rgba(245, 165, 36, 0.88) 0%,
+        rgba(245, 165, 36, 0.88) var(--uvol-pct, 33.33%),
+        rgba(255, 255, 255, 0.12) var(--uvol-pct, 33.33%),
+        rgba(255, 255, 255, 0.12) 100%
+    );
+}
+.user-vol-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #f4f5f7;
+    border: 2px solid #222327;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+    cursor: pointer;
+    transition: transform 0.12s ease;
+}
+.user-vol-slider:active::-webkit-slider-thumb {
+    transform: scale(1.16);
+}
+.user-vol-slider::-moz-range-thumb {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #f4f5f7;
+    border: 2px solid #222327;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+    cursor: pointer;
+}
+.user-vol-tick-100 {
+    position: absolute;
+    left: 33.33%;
+    top: 50%;
+    width: 1.5px;
+    height: 11px;
+    transform: translate(-50%, -50%);
+    background: rgba(255, 255, 255, 0.30);
+    pointer-events: none;
+    border-radius: 1px;
+}
+.user-vol-badge {
+    min-width: 46px;
+    height: 24px;
+    padding: 0 7px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--g-txt-1, #a9acb2);
+    font-size: 11px;
+    font-weight: 600;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    cursor: pointer;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+.user-vol-badge:hover {
+    background: rgba(255, 255, 255, 0.13);
+    color: #f4f5f7;
+}
+.user-vol-badge.is-boosted {
+    background: rgba(245, 165, 36, 0.16);
+    border-color: rgba(245, 165, 36, 0.34);
+    color: #f5a524;
+}
+.user-vol-badge.is-muted {
+    background: rgba(248, 113, 113, 0.15);
+    border-color: rgba(248, 113, 113, 0.30);
+    color: #f87171;
+}
+.mobile-member-item .user-vol-mute-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+}
+.mobile-member-item .user-vol-slider::-webkit-slider-thumb {
+    width: 20px;
+    height: 20px;
+}
+.mobile-member-item .user-vol-badge {
+    min-width: 50px;
+    height: 28px;
+    font-size: 12px;
 }
 
 /* 桌面端（>1024px）保持原有共享最大化行为 */

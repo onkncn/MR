@@ -30,6 +30,289 @@ let micGainDest = null;
 let audioMixDest = null;  // 最终混合输出（麦克风 + 屏幕音频）
 const remoteAudioElements = new Set(); // 追踪远程音频元素
 const remoteAudioByUser = new Map(); // BUGFIX: M11 按用户名索引 Audio 元素
+// v3.7.0: 统一 Web Audio 远端播放总线（修复扬声器滑块未命中脱离 DOM 的 Audio + 突破 iOS audio.volume 只读与 100% 上限）
+let remotePlaybackCtx = null;
+let masterSpeakerGainNode = null;
+const remoteAudioNodesByUser = new Map(); // userName -> { source, gainNode, stream }
+const USER_VOLUMES_STORAGE_KEY = 'mr_user_volumes_v1';
+const userVolumePcts = new Map(); // userName -> 0..300 (默认 100)
+const userLastNonZeroVolPcts = new Map(); // userName -> 静音前倍率
+
+function loadSavedUserVolumes() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(USER_VOLUMES_STORAGE_KEY) || '{}');
+        if (raw && typeof raw === 'object') {
+            Object.entries(raw).forEach(([name, val]) => {
+                const n = Number(val);
+                if (name && Number.isFinite(n)) {
+                    const clamped = Math.max(0, Math.min(300, Math.round(n)));
+                    userVolumePcts.set(name, clamped);
+                    if (clamped > 0) userLastNonZeroVolPcts.set(name, clamped);
+                }
+            });
+        }
+    } catch (e) {}
+}
+loadSavedUserVolumes();
+
+function persistUserVolumes() {
+    try {
+        const obj = {};
+        userVolumePcts.forEach((val, name) => {
+            if (val !== 100) obj[name] = val;
+        });
+        localStorage.setItem(USER_VOLUMES_STORAGE_KEY, JSON.stringify(obj));
+    } catch (e) {}
+}
+
+function getUserVolumePct(name) {
+    if (!name) return 100;
+    return userVolumePcts.has(name) ? userVolumePcts.get(name) : 100;
+}
+
+function getUserVolumeMultiplier(name) {
+    return getUserVolumePct(name) / 100;
+}
+
+function ensureRemotePlaybackContext() {
+    if (remotePlaybackCtx && masterSpeakerGainNode) return remotePlaybackCtx;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    try {
+        remotePlaybackCtx = new AudioCtx();
+        masterSpeakerGainNode = remotePlaybackCtx.createGain();
+        masterSpeakerGainNode.gain.value = videoEnabled ? speakerVolume : 0;
+        masterSpeakerGainNode.connect(remotePlaybackCtx.destination);
+        remotePlaybackCtx.onstatechange = () => {
+            syncAllRemoteAudioOutput();
+        };
+    } catch (e) {
+        console.warn('[Audio] 创建远端播放 AudioContext 失败:', e);
+        remotePlaybackCtx = null;
+        masterSpeakerGainNode = null;
+    }
+    return remotePlaybackCtx;
+}
+
+function resumeRemotePlaybackContext() {
+    const ctx = ensureRemotePlaybackContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+        ctx.resume().then(() => {
+            syncAllRemoteAudioOutput();
+        }).catch(() => {});
+    }
+}
+
+function attachRemoteUserAudioGraph(remoteUserName, stream) {
+    if (!remoteUserName || !stream) return;
+    const ctx = ensureRemotePlaybackContext();
+    if (!ctx || !masterSpeakerGainNode) return;
+    const existing = remoteAudioNodesByUser.get(remoteUserName);
+    if (existing && existing.stream === stream) {
+        existing.gainNode.gain.value = getUserVolumeMultiplier(remoteUserName);
+        return;
+    }
+    detachRemoteUserAudioGraph(remoteUserName);
+    try {
+        const source = ctx.createMediaStreamSource(stream);
+        const gainNode = ctx.createGain();
+        gainNode.gain.value = getUserVolumeMultiplier(remoteUserName);
+        source.connect(gainNode);
+        gainNode.connect(masterSpeakerGainNode);
+        remoteAudioNodesByUser.set(remoteUserName, { source, gainNode, stream });
+    } catch (e) {
+        console.warn('[Audio] 挂载单人远端混音节点失败:', remoteUserName, e);
+    }
+}
+
+function detachRemoteUserAudioGraph(remoteUserName) {
+    const entry = remoteAudioNodesByUser.get(remoteUserName);
+    if (!entry) return;
+    try { entry.source.disconnect(); } catch (e) {}
+    try { entry.gainNode.disconnect(); } catch (e) {}
+    remoteAudioNodesByUser.delete(remoteUserName);
+}
+
+function syncAllRemoteAudioOutput() {
+    const ctxRunning = Boolean(remotePlaybackCtx && remotePlaybackCtx.state === 'running');
+    const masterGain = videoEnabled ? Math.max(0, speakerVolume) : 0;
+
+    if (masterSpeakerGainNode) {
+        masterSpeakerGainNode.gain.value = masterGain;
+    }
+
+    // 同步每位远端成员的单人倍率 GainNode
+    remoteAudioNodesByUser.forEach((entry, name) => {
+        entry.gainNode.gain.value = getUserVolumeMultiplier(name);
+    });
+
+    // 同步底层 <audio> 元素：
+    // - Web Audio 已 running 且已挂载节点时：保持 <audio> muted=true 静默泵送 Chrome WebRTC 解码管线，100% 走 GainNode（防双声回音 + 突破 iOS volume 只读与 300% 增益）
+    // - AudioContext 尚未解锁前：临时走 <audio> 兜底发声，避免冷启动静音
+    remoteAudioByUser.forEach((audio, name) => {
+        if (!audio) return;
+        const hasGraph = remoteAudioNodesByUser.has(name);
+        if (ctxRunning && hasGraph) {
+            audio.muted = true;
+            if (audio.paused && audio.srcObject) {
+                audio.play().catch(() => {});
+            }
+        } else {
+            const effVol = videoEnabled ? Math.min(1, Math.max(0, speakerVolume * getUserVolumeMultiplier(name))) : 0;
+            audio.muted = !videoEnabled || effVol <= 0.001;
+            try { audio.volume = effVol; } catch (e) {}
+            if (!audio.muted && audio.paused && audio.srcObject) {
+                audio.play().catch(() => {});
+            }
+        }
+    });
+
+    // 同步共享屏幕视频元素（非自己屏幕时受扬声器开关与总音量约束）
+    if (typeof remoteScreenVideo !== 'undefined' && remoteScreenVideo && remoteScreenVideo.srcObject) {
+        const isSelfScreen = Boolean(typeof viewingScreenOf !== 'undefined' && viewingScreenOf === userName);
+        if (isSelfScreen) {
+            remoteScreenVideo.muted = true;
+        } else {
+            const sv = videoEnabled ? Math.min(1, Math.max(0, speakerVolume)) : 0;
+            remoteScreenVideo.muted = !videoEnabled || sv <= 0.001;
+            try { remoteScreenVideo.volume = sv; } catch (e) {}
+        }
+    }
+}
+
+function formatVolumeMultiplierText(pct) {
+    if (pct <= 0) return '静音';
+    return (pct / 100).toFixed(1) + 'x';
+}
+
+function syncUserVolumeUIElements(targetUser) {
+    const pct = getUserVolumePct(targetUser);
+    const fillPct = (pct / 300) * 100;
+    const isMuted = pct <= 0;
+    const isBoosted = pct > 100;
+    const speakerIcon = isMuted
+        ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>'
+        : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>';
+    document.querySelectorAll('.user-vol-control').forEach((wrap) => {
+        if (wrap.dataset.user !== targetUser) return;
+        const slider = wrap.querySelector('.user-vol-slider');
+        const badge = wrap.querySelector('.user-vol-badge');
+        const muteBtn = wrap.querySelector('.user-vol-mute-btn');
+        if (slider) {
+            if (Number(slider.value) !== pct) slider.value = String(pct);
+            slider.style.setProperty('--uvol-pct', fillPct.toFixed(2) + '%');
+            slider.classList.toggle('is-boosted', isBoosted);
+        }
+        if (badge) {
+            badge.textContent = formatVolumeMultiplierText(pct);
+            badge.classList.toggle('is-boosted', isBoosted);
+            badge.classList.toggle('is-muted', isMuted);
+        }
+        if (muteBtn) {
+            muteBtn.classList.toggle('muted', isMuted);
+            muteBtn.innerHTML = speakerIcon;
+            muteBtn.title = isMuted ? `取消静音 ${targetUser}` : `静音 ${targetUser}`;
+        }
+    });
+}
+
+function setUserVolumePct(targetUser, rawPct, options = {}) {
+    if (!targetUser) return;
+    let pct = Math.max(0, Math.min(300, Math.round(Number(rawPct) || 0)));
+    if (options.snap && pct >= 94 && pct <= 106) pct = 100;
+    if (pct > 0) userLastNonZeroVolPcts.set(targetUser, pct);
+    userVolumePcts.set(targetUser, pct);
+    persistUserVolumes();
+    resumeRemotePlaybackContext();
+    const audio = remoteAudioByUser.get(targetUser);
+    if (audio && audio.srcObject && !remoteAudioNodesByUser.has(targetUser)) {
+        attachRemoteUserAudioGraph(targetUser, audio.srcObject);
+    }
+    syncAllRemoteAudioOutput();
+    syncUserVolumeUIElements(targetUser);
+}
+
+function createUserVolumeControlEl(targetUser) {
+    const pct = getUserVolumePct(targetUser);
+    const wrap = document.createElement('div');
+    wrap.className = 'user-vol-control';
+    wrap.dataset.user = targetUser;
+    wrap.addEventListener('click', (e) => e.stopPropagation());
+
+    const muteBtn = document.createElement('button');
+    muteBtn.type = 'button';
+    muteBtn.className = 'user-vol-mute-btn';
+    muteBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const cur = getUserVolumePct(targetUser);
+        if (cur > 0) {
+            userLastNonZeroVolPcts.set(targetUser, cur);
+            setUserVolumePct(targetUser, 0);
+        } else {
+            const restore = userLastNonZeroVolPcts.get(targetUser) || 100;
+            setUserVolumePct(targetUser, restore);
+        }
+    });
+
+    const sliderWrap = document.createElement('div');
+    sliderWrap.className = 'user-vol-slider-wrap';
+
+    const tick = document.createElement('span');
+    tick.className = 'user-vol-tick-100';
+    tick.setAttribute('aria-hidden', 'true');
+
+    const slider = document.createElement('input');
+    slider.type = 'range';
+    slider.min = '0';
+    slider.max = '300';
+    slider.step = '5';
+    slider.value = String(pct);
+    slider.className = 'user-vol-slider';
+    slider.setAttribute('aria-label', `${targetUser} 音量倍率`);
+    slider.addEventListener('input', (e) => {
+        e.stopPropagation();
+        setUserVolumePct(targetUser, e.target.value, { snap: true });
+    });
+
+    sliderWrap.appendChild(slider);
+    sliderWrap.appendChild(tick);
+
+    const badge = document.createElement('button');
+    badge.type = 'button';
+    badge.className = 'user-vol-badge';
+    badge.title = '点击重置为 1.0x (100%)';
+    badge.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setUserVolumePct(targetUser, 100);
+    });
+
+    wrap.appendChild(muteBtn);
+    wrap.appendChild(sliderWrap);
+    wrap.appendChild(badge);
+
+    const fillPct = (pct / 300) * 100;
+    slider.style.setProperty('--uvol-pct', fillPct.toFixed(2) + '%');
+    slider.classList.toggle('is-boosted', pct > 100);
+    badge.textContent = formatVolumeMultiplierText(pct);
+    badge.classList.toggle('is-boosted', pct > 100);
+    badge.classList.toggle('is-muted', pct <= 0);
+    muteBtn.classList.toggle('muted', pct <= 0);
+    muteBtn.title = pct <= 0 ? `取消静音 ${targetUser}` : `静音 ${targetUser}`;
+    muteBtn.innerHTML = pct <= 0
+        ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>'
+        : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>';
+    return wrap;
+}
+
+// 任意用户交互自动唤醒远端 Web Audio 播放上下文（兼容 iOS Safari / Chrome 自动播放策略）
+['pointerdown', 'touchend', 'click', 'keydown'].forEach((evName) => {
+    document.addEventListener(evName, () => {
+        if (remotePlaybackCtx && remotePlaybackCtx.state === 'suspended') {
+            resumeRemotePlaybackContext();
+        }
+    }, { passive: true });
+});
 
 // ====== M39: 语音检测（speaking-status）======
 let speakingAnalyser = null;      // AnalyserNode 检测麦克风音量
@@ -512,9 +795,11 @@ document.addEventListener('visibilitychange', async () => {
         socket.connect();
     }
 
-    // 5. 恢复远程音频播放（iOS Safari 后台会暂停）
+    // 5. 恢复远程音频播放与 Web Audio 总线（iOS Safari 后台/锁屏会暂停）
+    resumeRemotePlaybackContext();
+    syncAllRemoteAudioOutput();
     remoteAudioElements.forEach(audio => {
-        if (audio.paused && !audio.muted) {
+        if (audio.paused && audio.srcObject) {
             audio.play().catch(e =>
                 console.warn('[M9] 远程音频播放恢复失败:', e.message || e));
         }
@@ -1517,16 +1802,21 @@ function buildMobileMembersList() {
     if (currentChannel.users) currentChannel.users.forEach(u => names.add(u));
     names.add(userName);
     names.forEach(name => {
+        const isSelf = name === userName;
         const item = document.createElement('div');
-        item.className = 'mobile-member-item';
+        item.className = 'mobile-member-item' + (!isSelf ? ' has-user-volume' : '');
+        item.dataset.user = name;
         const avatar = document.createElement('span');
         avatar.className = 'mobile-member-avatar';
         avatar.textContent = name.charAt(0).toUpperCase();
         const label = document.createElement('span');
         label.className = 'mobile-member-name';
-        label.textContent = name + (name === userName ? '（你）' : '');
+        label.textContent = name + (isSelf ? '（你）' : '');
         item.appendChild(avatar);
         item.appendChild(label);
+        if (!isSelf) {
+            item.appendChild(createUserVolumeControlEl(name));
+        }
         mobileMembersList.appendChild(item);
     });
     mobileMembersBadge.textContent = names.size;
@@ -1540,6 +1830,9 @@ function buildMobileMembersList() {
 }
 
 function openMobileMembersPanel() {
+    if (mobileMembersOverlay && mobileMembersOverlay.parentNode !== document.body) {
+        document.body.appendChild(mobileMembersOverlay);
+    }
     buildMobileMembersList();
     mobileMembersOverlay.classList.remove('hidden');
     requestAnimationFrame(() => mobileMembersSheet.classList.add('open'));
@@ -1939,16 +2232,19 @@ setupVolumeSlider(micVolumeSlider, {
     }
 });
 
-// 扬声器音量（0~100%）
+// 扬声器总音量（0~200%，Web Audio 主增益总线，全端含 iOS 生效，100% 磁吸）
 setupVolumeSlider(speakerVolumeSlider, {
     storageKey: 'speakerVolumePct',
     defaultVal: 100,
-    snapAt100: false,
+    snapAt100: true,
     onUpdate: (val) => {
         speakerVolume = val / 100;
-        // BUGFIX: H1 远程音频是 audio 元素，需同时控制 video 和 audio
+        resumeRemotePlaybackContext();
+        syncAllRemoteAudioOutput();
+        // 同时兼容页面内 DOM 媒体元素（如自定义预览/聊天视频）
         document.querySelectorAll('video, audio').forEach(el => {
-            el.volume = Math.min(speakerVolume, 1);
+            if (el === remoteScreenVideo && viewingScreenOf === userName) return;
+            try { el.volume = Math.min(speakerVolume, 1); } catch (e) {}
         });
     }
 });
@@ -4529,6 +4825,11 @@ function updateOnlineUserList() {
         
         item.appendChild(avatar);
         item.appendChild(info);
+        // v3.7.0: 频道内为其他成员提供单人音量倍率控制（0%~300% / 0.0x~3.0x）
+        if (currentChannel && !isSelf) {
+            item.classList.add('has-user-volume');
+            item.appendChild(createUserVolumeControlEl(name));
+        }
         // v3.2.0: 双方均不在频道中时，在桌面右侧在线用户列表也提供一键「语音拉TA」按钮
         if (!currentChannel && !isSelf && !getUserChannel(name)) {
             const callBtn = document.createElement('button');
@@ -5376,6 +5677,7 @@ function cleanupAllMedia() {
     });
     remoteAudioElements.clear();
     remoteAudioByUser.clear(); // BUGFIX: M11 同步清理
+    Array.from(remoteAudioNodesByUser.keys()).forEach((u) => detachRemoteUserAudioGraph(u));
     // 断开 Web Audio 节点（不关闭 audioContext，因为可能重用）
     if (micGainNode) { try { micGainNode.disconnect(); } catch(e) {} micGainNode = null; }
     if (micGainDest) { try { micGainDest.disconnect(); } catch(e) {} micGainDest = null; }
@@ -6261,14 +6563,11 @@ function toggleVideo() {
         }
     }
     
-    // 控制所有远程音频
-    remoteAudioElements.forEach(audio => {
-        audio.muted = !videoEnabled;
-        // 开启扬声器时，尝试播放之前被阻止的音频
-        if (videoEnabled) {
-            audio.play().catch(() => {});
-        }
-    });
+    // v3.7.0: 统一通过 Web Audio 主增益总线 + 底层 <audio> 兜底控制全部远程音频与共享视频
+    if (videoEnabled) {
+        resumeRemotePlaybackContext();
+    }
+    syncAllRemoteAudioOutput();
 }
 
 function updateVideoButton() {
@@ -6535,7 +6834,8 @@ async function stopScreenShare() {
 }
 
 function createPeerConnection(remoteUserName) {
-    // BUGFIX: B2 创建新 PC 前先清理同名用户的旧音频元素
+    // BUGFIX: B2 创建新 PC 前先清理同名用户的旧音频元素与 Web Audio 节点
+    detachRemoteUserAudioGraph(remoteUserName);
     remoteAudioElements.forEach(audio => {
         if (audio.id.startsWith('remote-audio-' + remoteUserName)) {
             audio.srcObject = null;
@@ -6633,8 +6933,10 @@ function createPeerConnection(remoteUserName) {
             if (audio.srcObject && !audio.srcObject.getAudioTracks().includes(event.track)) {
                 audio.srcObject.addTrack(event.track);
             }
-            audio.muted = !videoEnabled;
-            // iOS Safari 拦截 autoplay，需要显式 play()
+            // v3.7.0: 接入 Web Audio 远端混音总线（单人倍率 GainNode → 扬声器主 GainNode）
+            attachRemoteUserAudioGraph(remoteUserName, audio.srcObject);
+            syncAllRemoteAudioOutput();
+            // iOS Safari / Chrome 需要显式 play() 泵送 WebRTC 音频管线
             audio.play().catch(err => {
                 // BUGFIX: A2 renegotiate 期间 play() 被 pause()/AbortError 打断是正常行为
                 if (err.name !== 'AbortError') {
@@ -6692,6 +6994,7 @@ function createPeerConnection(remoteUserName) {
                 }
             });
             remoteAudioByUser.delete(remoteUserName); // BUGFIX: C6 同步清理索引
+            detachRemoteUserAudioGraph(remoteUserName);
             screenStreams.delete(remoteUserName);
             updateScreenShareBar();
             if (viewingScreenOf === remoteUserName) {
@@ -7142,6 +7445,7 @@ socket.on('user-disconnected', (remoteUserName) => {
         }
     });
     remoteAudioByUser.delete(remoteUserName); // BUGFIX: C6 同步清理按用户名索引的 Map
+    detachRemoteUserAudioGraph(remoteUserName);
 
     // 清理待处理的 ICE 候选
     pendingCandidates.delete(remoteUserName);

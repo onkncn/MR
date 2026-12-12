@@ -8,7 +8,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="语音频道">
     <title>语音频道</title>
-    <link rel="stylesheet" href="style.css?v=bcceb7fb">
+    <link rel="stylesheet" href="style.css?v=993187f5">
 </head>
 <body>
     <div id="lobby" class="lobby">
@@ -260,10 +260,11 @@
                         <button type="button" class="volume-label" title="点击重置为 100%">100%</button>
                         <div class="volume-slider-wrapper">
                             <div class="volume-slider-track">
-                                <div class="volume-slider-fill" style="height: 100%"></div>
-                                <div class="volume-slider-thumb" style="bottom: 100%"></div>
+                                <div class="volume-tick-100" aria-hidden="true"></div>
+                                <div class="volume-slider-fill" style="height: 50%"></div>
+                                <div class="volume-slider-thumb" style="bottom: 50%"></div>
                             </div>
-                            <input type="range" min="0" max="100" value="100" class="volume-slider-hidden" id="speakerVolume" aria-label="扬声器音量">
+                            <input type="range" min="0" max="200" value="100" class="volume-slider-hidden" id="speakerVolume" aria-label="扬声器音量">
                         </div>
                         <div class="volume-caption">扬声器</div>
                     </div>
@@ -338,6 +339,10 @@
         <!-- M28: moreMenu 移出 .main-controls（避免 transform 祖先导致 fixed 定位错位，
              横屏胶囊 translateX(-50%) 使菜单相对胶囊定位 → 可能偏出视口"不在画布里"） -->
         <div id="moreMenu" class="more-menu">
+            <button class="more-menu-item" data-target="mobileMembersBtn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>
+                <span>成员与单人音量</span>
+            </button>
             <button class="more-menu-item" data-target="pullUserBtn">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="8.5" cy="7" r="4"></circle><line x1="20" y1="8" x2="20" y2="14"></line><line x1="23" y1="11" x2="17" y2="11"></line></svg>
                 <span>拉人进频道</span>
@@ -769,8 +774,8 @@
     </div>
 
     <script src="/socket.io/socket.io.js"></script>
-    <script src="app.js?v=fbdf039d"></script>
+    <script src="app.js?v=12565cf6"></script>
     <!-- M30: 版本角标 — 方便确认手机加载的版本（排查缓存问题） -->
-    <div id="appVersionTag" style="position:fixed;right:calc(env(safe-area-inset-right, 0px) + 8px);bottom:calc(env(safe-area-inset-bottom, 0px) + 100px);font-size:10px;color:rgba(255,255,255,0.4);background:rgba(0,0,0,0.35);padding:2px 7px;border-radius:4px;z-index:400;pointer-events:none;font-family:monospace;">v3.6.0</div>
+    <div id="appVersionTag" style="position:fixed;right:calc(env(safe-area-inset-right, 0px) + 8px);bottom:calc(env(safe-area-inset-bottom, 0px) + 100px);font-size:10px;color:rgba(255,255,255,0.4);background:rgba(0,0,0,0.35);padding:2px 7px;border-radius:4px;z-index:400;pointer-events:none;font-family:monospace;">v3.7.0</div>
 </body>
 </html>
