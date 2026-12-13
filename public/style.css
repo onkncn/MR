@@ -8073,6 +8073,207 @@ html.ios-device .screen-stop-view-btn {
     }
 }
 
+/* ==========================================================================
+   v3.9.0 麦克风与扬声器设备选择器（中性灰毛玻璃，桌面+移动端统一）
+   ========================================================================== */
+.volume-device-btn {
+    margin-top: 2px;
+    width: 100%;
+    height: 24px;
+    padding: 0 6px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--g-txt-1, #a9acb2);
+    font-size: 11px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    cursor: pointer;
+    transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+.volume-device-btn:hover {
+    background: rgba(255, 255, 255, 0.14);
+    border-color: rgba(255, 255, 255, 0.20);
+    color: #f4f5f7;
+}
+.volume-device-btn.has-custom {
+    background: rgba(74, 222, 128, 0.12);
+    border-color: rgba(74, 222, 128, 0.30);
+    color: #86efac;
+}
+
+.audio-device-popover {
+    position: fixed;
+    z-index: 650;
+    width: 308px;
+    max-width: calc(100vw - 24px);
+    padding: 12px 12px 10px;
+    border-radius: 16px;
+    background: rgba(34, 35, 38, 0.95);
+    backdrop-filter: blur(22px) saturate(115%);
+    -webkit-backdrop-filter: blur(22px) saturate(115%);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 16px 42px rgba(0, 0, 0, 0.58);
+    color: var(--g-txt-0, #f0f1f3);
+    box-sizing: border-box;
+    animation: userVolPopIn 0.15s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.audio-device-popover.hidden {
+    display: none !important;
+}
+.audio-device-pop-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+.audio-device-tabs {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    flex: 1 1 auto;
+}
+.audio-device-tab {
+    flex: 1 1 50%;
+    height: 28px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--g-txt-1, #a9acb2);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    transition: background 0.15s ease, color 0.15s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+.audio-device-tab:hover {
+    color: #f0f1f3;
+}
+.audio-device-tab.active {
+    background: rgba(255, 255, 255, 0.15);
+    color: #ffffff;
+    font-weight: 600;
+}
+.audio-device-top-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+}
+.audio-device-icon-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 999px;
+    border: none;
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--g-txt-1, #a9acb2);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    transition: background 0.14s ease, color 0.14s ease;
+}
+.audio-device-icon-btn:hover {
+    background: rgba(255, 255, 255, 0.15);
+    color: #ffffff;
+}
+.audio-device-perm-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    margin-bottom: 8px;
+    border-radius: 10px;
+    background: rgba(245, 165, 36, 0.11);
+    border: 1px solid rgba(245, 165, 36, 0.26);
+    font-size: 11.5px;
+    color: #fde68a;
+}
+.audio-device-perm-btn {
+    border: 1px solid rgba(245, 165, 36, 0.42);
+    background: rgba(245, 165, 36, 0.18);
+    color: #fef3c7;
+    border-radius: 7px;
+    padding: 3px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+.audio-device-perm-btn:hover {
+    background: rgba(245, 165, 36, 0.30);
+}
+.audio-device-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 230px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+.audio-device-item {
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    background: rgba(255, 255, 255, 0.03);
+    color: var(--g-txt-0, #f0f1f3);
+    font-size: 12.5px;
+    text-align: left;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    transition: background 0.14s ease, border-color 0.14s ease;
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+}
+.audio-device-item:hover {
+    background: rgba(255, 255, 255, 0.09);
+}
+.audio-device-item.active {
+    background: rgba(255, 255, 255, 0.13);
+    border-color: rgba(255, 255, 255, 0.22);
+    font-weight: 600;
+}
+.audio-device-item-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.audio-device-check {
+    color: #4ade80;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+}
+.audio-device-note {
+    padding: 10px 10px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    color: var(--g-txt-1, #a9acb2);
+    font-size: 12px;
+    line-height: 1.55;
+}
+
 /* 桌面端（>1024px）保持原有共享最大化行为 + P0.2 隐藏移动端横竖屏按钮 + P1.5 隐藏顶栏重复挂断按钮 */
 @media (min-width: 1025px) {
   .screen-orientation-btn {

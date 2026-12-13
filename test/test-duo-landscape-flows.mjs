@@ -94,6 +94,9 @@ try {
     assert(!sbAfterCh, '951×585 selecting a channel auto-closes sidebar');
   } else {
     await page.evaluate(() => {
+      if (!currentChannel) {
+        currentChannel = { id: 'mock-ch', name: '测试频道', owner: userName || 'Tester', users: [userName || 'Tester'] };
+      }
       document.getElementById('room').classList.remove('no-channel');
       if (typeof closeSidebar === 'function') closeSidebar();
     });

@@ -51,8 +51,11 @@ async function enterChannelWithoutPolluting(page) {
     return false;
   });
   await new Promise((r) => setTimeout(r, 400));
-  // Ensure controls are visible even if there are 0 channels on server
+  // Ensure controls & chat are usable even if there are 0 channels on server
   await page.evaluate(() => {
+    if (!currentChannel) {
+      currentChannel = { id: 'mock-ch', name: '测试频道', owner: userName || 'Tester', users: [userName || 'Tester'] };
+    }
     document.getElementById('room').classList.remove('no-channel');
   });
   return joined;
@@ -109,7 +112,7 @@ try {
   });
   assert(metaAndCss.cap === 'yes', 'apple-mobile-web-app-capable=yes');
   assert(metaAndCss.sb === 'black-translucent', 'apple-mobile-web-app-status-bar-style=black-translucent');
-  assert(metaAndCss.ver === (process.env.MR_EXPECTED_VERSION || 'v3.8.2'), `version tag is v3.8.1 (got ${metaAndCss.ver})`);
+  assert(metaAndCss.ver === (process.env.MR_EXPECTED_VERSION || 'v3.9.0'), `version tag is v3.8.1 (got ${metaAndCss.ver})`);
   assert(metaAndCss.hasHorizSeg, 'CSS has @media (horizontal-viewport-segments: 2)');
   assert(metaAndCss.hasVertSeg, 'CSS has @media (vertical-viewport-segments: 2)');
 

@@ -8,7 +8,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="语音频道">
     <title>语音频道</title>
-    <link rel="stylesheet" href="style.css?v=24de7d6f">
+    <link rel="stylesheet" href="style.css?v=737e6ec5">
 </head>
 <body>
     <div id="lobby" class="lobby">
@@ -68,7 +68,7 @@
                     <span class="conn-dot"></span>
                     <span id="connStatusText">已连接</span>
                 </span>
-                <span id="appVersionTag" class="sidebar-version-tag">v3.8.2</span>
+                <span id="appVersionTag" class="sidebar-version-tag">v3.9.0</span>
             </div>
         </div>
         
@@ -279,6 +279,10 @@
                             <input type="range" min="0" max="300" value="100" class="volume-slider-hidden" id="micVolume" aria-label="麦克风增益">
                         </div>
                         <div class="volume-caption">麦克风</div>
+                        <button type="button" id="micDeviceTriggerBtn" class="volume-device-btn" title="选择麦克风设备" aria-label="选择麦克风设备">
+                            <span>设备</span>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" width="11" height="11" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                        </button>
                     </div>
                 </div>
                 <div class="control-btn-wrapper" id="speakerControlWrapper">
@@ -300,6 +304,10 @@
                             <input type="range" min="0" max="200" value="100" class="volume-slider-hidden" id="speakerVolume" aria-label="扬声器音量">
                         </div>
                         <div class="volume-caption">扬声器</div>
+                        <button type="button" id="speakerDeviceTriggerBtn" class="volume-device-btn" title="选择扬声器设备" aria-label="选择扬声器设备">
+                            <span>设备</span>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" width="11" height="11" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                        </button>
                     </div>
                 </div>
                 <button id="toggleScreenShareBtn" class="control-btn" title="共享屏幕">
@@ -372,6 +380,10 @@
         <!-- M28: moreMenu 移出 .main-controls（避免 transform 祖先导致 fixed 定位错位，
              横屏胶囊 translateX(-50%) 使菜单相对胶囊定位 → 可能偏出视口"不在画布里"） -->
         <div id="moreMenu" class="more-menu">
+            <button class="more-menu-item" data-target="micDeviceTriggerBtn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v1a7 7 0 0 1-14 0v-1"></path><line x1="12" y1="19" x2="12" y2="23"></line></svg>
+                <span>音频设备</span>
+            </button>
             <button class="more-menu-item" data-target="toggleDenoiseBtn">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="10" x2="4" y2="14"></line><line x1="8" y1="7" x2="8" y2="17"></line><line x1="12" y1="5" x2="12" y2="19"></line><line x1="16" y1="9" x2="16" y2="15"></line><path d="M19 3l.8 2.2L22 6l-2.2.8L19 9l-.8-2.2L16 6l2.2-.8L19 3z"></path></svg>
                 <span>AI降噪</span>
@@ -822,6 +834,6 @@
     </div>
 
     <script src="/socket.io/socket.io.js"></script>
-    <script src="app.js?v=9cc031c1"></script>
+    <script src="app.js?v=bf5f752b"></script>
 </body>
 </html>

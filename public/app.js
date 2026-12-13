@@ -25,6 +25,7 @@ let customAudioTimeInterval = null;  // 时间更新定时器
 
 // Web Audio API — 麦克风音量增益 + 音频混合
 let audioContext = null;
+let micSourceNode = null;
 let micGainNode = null;
 let micGainDest = null;
 let audioMixDest = null;  // 最终混合输出（麦克风 + 屏幕音频）
@@ -86,6 +87,9 @@ function ensureRemotePlaybackContext() {
         remotePlaybackCtx.onstatechange = () => {
             syncAllRemoteAudioOutput();
         };
+        if (selectedSpeakerDeviceId) {
+            applySpeakerDeviceToTarget(remotePlaybackCtx, selectedSpeakerDeviceId).catch(() => {});
+        }
     } catch (e) {
         console.warn('[Audio] 创建远端播放 AudioContext 失败:', e);
         remotePlaybackCtx = null;
@@ -489,7 +493,525 @@ document.addEventListener('keydown', (e) => {
 });
 window.addEventListener('resize', () => {
     if (userVolumePopoverTarget) closeUserVolumePopover();
+    if (audioDevicePopoverOpen) closeAudioDevicePopover();
 });
+
+// ====== v3.9.0: 麦克风与扬声器设备选择（实时热切换 + 持久化 + 热插拔监听） ======
+const AUDIO_DEVICES_STORAGE_KEY = 'mr_audio_devices_v1';
+let selectedMicDeviceId = '';
+let selectedSpeakerDeviceId = '';
+let availableAudioInputs = [];
+let availableAudioOutputs = [];
+let audioDevicePopoverEl = null;
+let audioDevicePopoverOpen = false;
+let audioDevicePopoverTab = 'mic'; // 'mic' | 'speaker'
+let audioDeviceAnchorEl = null;
+
+function loadSavedAudioDevices() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(AUDIO_DEVICES_STORAGE_KEY) || '{}');
+        if (raw && typeof raw === 'object') {
+            if (typeof raw.micId === 'string') selectedMicDeviceId = raw.micId;
+            if (typeof raw.speakerId === 'string') selectedSpeakerDeviceId = raw.speakerId;
+        }
+    } catch (e) {}
+}
+loadSavedAudioDevices();
+
+function persistAudioDevices() {
+    try {
+        localStorage.setItem(AUDIO_DEVICES_STORAGE_KEY, JSON.stringify({
+            micId: selectedMicDeviceId || '',
+            speakerId: selectedSpeakerDeviceId || ''
+        }));
+    } catch (e) {}
+}
+
+function supportsAudioOutputSelection() {
+    const ctxSink = typeof AudioContext !== 'undefined' && typeof AudioContext.prototype.setSinkId === 'function';
+    const elSink = typeof HTMLMediaElement !== 'undefined' && typeof HTMLMediaElement.prototype.setSinkId === 'function';
+    return Boolean(ctxSink || elSink);
+}
+
+function buildMicAudioConstraints(deviceId = selectedMicDeviceId) {
+    const mobile = isMobileDevice();
+    const audioConstraints = {
+        echoCancellation: true,
+        noiseSuppression: denoiseEnabled,
+        autoGainControl: true
+    };
+    if (!mobile) {
+        audioConstraints.sampleRate = 48000;
+        audioConstraints.sampleSize = 16;
+        audioConstraints.channelCount = 1;
+    }
+    if (deviceId && typeof deviceId === 'string' && deviceId !== 'default') {
+        audioConstraints.deviceId = { ideal: deviceId };
+    }
+    return audioConstraints;
+}
+
+function getDeviceDisplayName(kind, deviceId) {
+    if (!deviceId) return '系统默认';
+    const list = kind === 'mic' ? availableAudioInputs : availableAudioOutputs;
+    const found = list.find((d) => d.deviceId === deviceId);
+    if (found && found.label) return found.label;
+    return kind === 'mic' ? '自定义麦克风' : '自定义扬声器';
+}
+
+function updateDeviceTriggerButtonsUI() {
+    const micBtn = document.getElementById('micDeviceTriggerBtn');
+    const spkBtn = document.getElementById('speakerDeviceTriggerBtn');
+    if (micBtn) {
+        const custom = Boolean(selectedMicDeviceId);
+        micBtn.classList.toggle('has-custom', custom);
+        micBtn.title = `当前麦克风：${getDeviceDisplayName('mic', selectedMicDeviceId)}（点击切换）`;
+    }
+    if (spkBtn) {
+        const custom = Boolean(selectedSpeakerDeviceId);
+        spkBtn.classList.toggle('has-custom', custom);
+        spkBtn.title = `当前扬声器：${getDeviceDisplayName('speaker', selectedSpeakerDeviceId)}（点击切换）`;
+    }
+}
+
+async function enumerateAudioDevices() {
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.enumerateDevices !== 'function') {
+        availableAudioInputs = [];
+        availableAudioOutputs = [];
+        return { inputs: [], outputs: [] };
+    }
+    try {
+        const all = await navigator.mediaDevices.enumerateDevices();
+        const dedup = (arr) => {
+            const seen = new Set();
+            return arr.filter((d) => {
+                if (!d || !d.deviceId || d.deviceId === 'default' || d.deviceId === 'communications') return false;
+                if (seen.has(d.deviceId)) return false;
+                seen.add(d.deviceId);
+                return true;
+            });
+        };
+        availableAudioInputs = dedup(all.filter((d) => d.kind === 'audioinput'));
+        availableAudioOutputs = dedup(all.filter((d) => d.kind === 'audiooutput'));
+        updateDeviceTriggerButtonsUI();
+    } catch (e) {
+        console.warn('[AudioDevice] 枚举设备失败:', e);
+    }
+    return { inputs: availableAudioInputs, outputs: availableAudioOutputs };
+}
+
+async function applySpeakerDeviceToTarget(target, deviceId) {
+    if (!target || typeof target.setSinkId !== 'function') return false;
+    try {
+        await target.setSinkId(deviceId || '');
+        return true;
+    } catch (err) {
+        if (err && (err.name === 'NotFoundError' || err.name === 'OverconstrainedError') && deviceId) {
+            try { await target.setSinkId(''); } catch (_) {}
+            return false;
+        }
+        console.warn('[AudioDevice] setSinkId 失败:', err && err.message ? err.message : err);
+        return false;
+    }
+}
+
+async function applySpeakerDevice(deviceId, opts = {}) {
+    const nextId = (typeof deviceId === 'string' && deviceId !== 'default') ? deviceId : '';
+    selectedSpeakerDeviceId = nextId;
+    persistAudioDevices();
+    updateDeviceTriggerButtonsUI();
+
+    if (!supportsAudioOutputSelection()) {
+        if (!opts.silent) {
+            showChatToast('当前浏览器由系统控制输出设备，请在系统控制中心切换', 'warn', 3200);
+        }
+        return false;
+    }
+
+    const targets = [];
+    if (remotePlaybackCtx && typeof remotePlaybackCtx.setSinkId === 'function') {
+        targets.push(remotePlaybackCtx);
+    }
+    remoteAudioElements.forEach((a) => {
+        if (a && typeof a.setSinkId === 'function') targets.push(a);
+    });
+    if (typeof remoteScreenVideo !== 'undefined' && remoteScreenVideo && typeof remoteScreenVideo.setSinkId === 'function') {
+        targets.push(remoteScreenVideo);
+    }
+
+    let anyFailedNotFound = false;
+    for (const t of targets) {
+        try {
+            await t.setSinkId(nextId);
+        } catch (err) {
+            if (err && (err.name === 'NotFoundError' || err.name === 'OverconstrainedError')) {
+                anyFailedNotFound = true;
+            }
+            console.warn('[AudioDevice] 切换扬声器失败:', err && err.message ? err.message : err);
+        }
+    }
+
+    if (anyFailedNotFound && nextId) {
+        selectedSpeakerDeviceId = '';
+        persistAudioDevices();
+        updateDeviceTriggerButtonsUI();
+        if (!opts.silent) showChatToast('目标扬声器不可用，已回退系统默认', 'warn', 2800);
+        return false;
+    }
+
+    if (!opts.silent) {
+        showChatToast(`扬声器已切换为：${getDeviceDisplayName('speaker', nextId)}`, 'ok', 2200);
+    }
+    return true;
+}
+
+async function switchMicDevice(deviceId, opts = {}) {
+    const nextId = (typeof deviceId === 'string' && deviceId !== 'default') ? deviceId : '';
+    const prevId = selectedMicDeviceId;
+    selectedMicDeviceId = nextId;
+    persistAudioDevices();
+    updateDeviceTriggerButtonsUI();
+
+    // 尚未开麦：保存偏好，下次开麦自动生效
+    if (!audioTrack || !localStream) {
+        if (!opts.silent) {
+            showChatToast(`已选择麦克风：${getDeviceDisplayName('mic', nextId)}`, 'ok', 2200);
+        }
+        return true;
+    }
+
+    const mobile = isMobileDevice();
+    try {
+        const newStream = await navigator.mediaDevices.getUserMedia({
+            audio: buildMicAudioConstraints(nextId),
+            video: false
+        });
+        const newTrack = newStream.getAudioTracks()[0];
+        if (!newTrack) throw new Error('未获取到麦克风音轨');
+        newTrack.enabled = audioEnabled;
+
+        const oldTrack = audioTrack;
+        audioTrack = newTrack;
+
+        if (mobile) {
+            const oldSendTrack = localStream.getAudioTracks()[0];
+            if (oldSendTrack) localStream.removeTrack(oldSendTrack);
+            localStream.addTrack(newTrack);
+            peerConnections.forEach((pc) => {
+                const audioTransceiver = pc.getTransceivers().find((t) => t.receiver?.track?.kind === 'audio');
+                const audioSender = audioTransceiver ? audioTransceiver.sender : null;
+                const fallbackSender = !audioSender ? pc.getSenders().find((s) => s.track?.kind === 'audio') || null : null;
+                const nullTrackSender = (!audioSender && !fallbackSender) ? pc.getSenders().find((s) => s.track === null) || null : null;
+                const finalSender = audioSender || fallbackSender || nullTrackSender;
+                if (finalSender) {
+                    finalSender.replaceTrack(newTrack).catch((e) => console.warn('[AudioDevice] replaceTrack 失败:', e));
+                }
+            });
+        } else {
+            // 桌面端：直接无缝替换 Web Audio source 节点，audioMixDest 音轨不变，零断流、零重协商
+            if (micGainNode && audioContext) {
+                if (micSourceNode) {
+                    try { micSourceNode.disconnect(); } catch (_) {}
+                }
+                micSourceNode = audioContext.createMediaStreamSource(newStream);
+                micSourceNode.connect(micGainNode);
+            } else {
+                const oldSendTrack = localStream.getAudioTracks()[0];
+                if (oldSendTrack) localStream.removeTrack(oldSendTrack);
+                localStream.addTrack(newTrack);
+                peerConnections.forEach((pc) => {
+                    const sender = pc.getSenders().find((s) => s.track?.kind === 'audio');
+                    if (sender) sender.replaceTrack(newTrack).catch(() => {});
+                });
+            }
+        }
+
+        if (oldTrack && oldTrack !== newTrack) {
+            try { oldTrack.stop(); } catch (_) {}
+        }
+        if (audioEnabled) {
+            startSpeakingDetection();
+        }
+        await enumerateAudioDevices();
+        if (!opts.silent) {
+            showChatToast(`麦克风已切换为：${getDeviceDisplayName('mic', nextId)}`, 'ok', 2200);
+        }
+        return true;
+    } catch (err) {
+        console.error('[AudioDevice] 切换麦克风失败:', err);
+        selectedMicDeviceId = prevId;
+        persistAudioDevices();
+        updateDeviceTriggerButtonsUI();
+        if (!opts.silent) {
+            showAlert('切换麦克风失败：' + (err && (err.message || err.name) ? (err.message || err.name) : '设备不可用'));
+        }
+        return false;
+    }
+}
+
+function closeAudioDevicePopover() {
+    audioDevicePopoverOpen = false;
+    audioDeviceAnchorEl = null;
+    if (audioDevicePopoverEl) {
+        audioDevicePopoverEl.classList.add('hidden');
+    }
+}
+
+function positionAudioDevicePopover(anchorEl) {
+    if (!audioDevicePopoverEl) return;
+    const vw = window.innerWidth || document.documentElement.clientWidth || 390;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 844;
+    const popW = audioDevicePopoverEl.offsetWidth || 308;
+    const popH = audioDevicePopoverEl.offsetHeight || 220;
+    const margin = 12;
+
+    const fallbackAnchor = document.querySelector('.main-controls') || document.body;
+    const rect = (anchorEl || fallbackAnchor).getBoundingClientRect();
+    const centerX = rect.left + rect.width / 2;
+    const left = Math.max(margin, Math.min(vw - popW - margin, centerX - popW / 2));
+
+    let top = rect.top - popH - 12;
+    if (top < margin) {
+        top = Math.min(vh - popH - margin, rect.bottom + 12);
+    }
+    top = Math.max(margin, top);
+
+    audioDevicePopoverEl.style.left = Math.round(left) + 'px';
+    audioDevicePopoverEl.style.top = Math.round(top) + 'px';
+}
+
+function renderAudioDevicePopoverContent() {
+    if (!audioDevicePopoverEl) return;
+    audioDevicePopoverEl.innerHTML = '';
+
+    // 顶部：麦克风 / 扬声器切换 Tab + 刷新 + 关闭
+    const topBar = document.createElement('div');
+    topBar.className = 'audio-device-pop-top';
+
+    const tabs = document.createElement('div');
+    tabs.className = 'audio-device-tabs';
+    [
+        { key: 'mic', label: '麦克风' },
+        { key: 'speaker', label: '扬声器' }
+    ].forEach((t) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'audio-device-tab' + (audioDevicePopoverTab === t.key ? ' active' : '');
+        btn.dataset.tab = t.key;
+        btn.textContent = t.label;
+        btn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            if (audioDevicePopoverTab === t.key) return;
+            audioDevicePopoverTab = t.key;
+            await enumerateAudioDevices();
+            renderAudioDevicePopoverContent();
+            positionAudioDevicePopover(audioDeviceAnchorEl);
+        });
+        tabs.appendChild(btn);
+    });
+
+    const actions = document.createElement('div');
+    actions.className = 'audio-device-top-actions';
+
+    const refreshBtn = document.createElement('button');
+    refreshBtn.type = 'button';
+    refreshBtn.className = 'audio-device-icon-btn';
+    refreshBtn.title = '刷新设备列表';
+    refreshBtn.setAttribute('aria-label', '刷新设备列表');
+    refreshBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" aria-hidden="true"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>';
+    refreshBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        await enumerateAudioDevices();
+        renderAudioDevicePopoverContent();
+        positionAudioDevicePopover(audioDeviceAnchorEl);
+    });
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'audio-device-icon-btn';
+    closeBtn.title = '关闭';
+    closeBtn.setAttribute('aria-label', '关闭');
+    closeBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>';
+    closeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeAudioDevicePopover();
+    });
+
+    actions.appendChild(refreshBtn);
+    actions.appendChild(closeBtn);
+    topBar.appendChild(tabs);
+    topBar.appendChild(actions);
+    audioDevicePopoverEl.appendChild(topBar);
+
+    const isMicTab = audioDevicePopoverTab === 'mic';
+    const devices = isMicTab ? availableAudioInputs : availableAudioOutputs;
+    const activeId = isMicTab ? selectedMicDeviceId : selectedSpeakerDeviceId;
+
+    // 扬声器选择不支持时的清晰提示（如 iOS Safari / Firefox）
+    if (!isMicTab && !supportsAudioOutputSelection()) {
+        const note = document.createElement('div');
+        note.className = 'audio-device-note';
+        note.textContent = '当前浏览器（如 iOS Safari）由系统统一管理音频输出设备，请在系统「控制中心 / 隔空播放」中切换耳机或扬声器。';
+        audioDevicePopoverEl.appendChild(note);
+        return;
+    }
+
+    // 未授权麦克风前浏览器会隐藏设备名，提供一键授权解锁真实名称
+    const hasHiddenLabels = devices.length > 0 && devices.every((d) => !d.label);
+    if (hasHiddenLabels && navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') {
+        const permBar = document.createElement('div');
+        permBar.className = 'audio-device-perm-bar';
+        const txt = document.createElement('span');
+        txt.textContent = '授权麦克风后可显示完整设备名称';
+        const grantBtn = document.createElement('button');
+        grantBtn.type = 'button';
+        grantBtn.className = 'audio-device-perm-btn';
+        grantBtn.textContent = '授权显示';
+        grantBtn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            try {
+                const tmp = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+                tmp.getTracks().forEach((t) => t.stop());
+                await enumerateAudioDevices();
+                renderAudioDevicePopoverContent();
+                positionAudioDevicePopover(audioDeviceAnchorEl);
+            } catch (err) {
+                showAlert('未能获取麦克风权限，无法读取设备名称');
+            }
+        });
+        permBar.appendChild(txt);
+        permBar.appendChild(grantBtn);
+        audioDevicePopoverEl.appendChild(permBar);
+    }
+
+    const listEl = document.createElement('div');
+    listEl.className = 'audio-device-list';
+
+    const items = [
+        { deviceId: '', label: '系统默认' },
+        ...devices.map((d, idx) => ({
+            deviceId: d.deviceId,
+            label: d.label || `${isMicTab ? '麦克风' : '扬声器'} ${idx + 1}`
+        }))
+    ];
+
+    items.forEach((dev) => {
+        const isActive = (activeId || '') === dev.deviceId;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'audio-device-item' + (isActive ? ' active' : '');
+        btn.dataset.deviceId = dev.deviceId;
+        btn.dataset.kind = isMicTab ? 'mic' : 'speaker';
+
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'audio-device-item-name';
+        nameSpan.textContent = dev.label;
+        btn.appendChild(nameSpan);
+
+        if (isActive) {
+            const check = document.createElement('span');
+            check.className = 'audio-device-check';
+            check.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="15" height="15" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+            btn.appendChild(check);
+        }
+
+        btn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            if (isMicTab) {
+                await switchMicDevice(dev.deviceId);
+            } else {
+                await applySpeakerDevice(dev.deviceId);
+            }
+            renderAudioDevicePopoverContent();
+        });
+        listEl.appendChild(btn);
+    });
+
+    audioDevicePopoverEl.appendChild(listEl);
+}
+
+async function openAudioDevicePopover(tab = 'mic', anchorEl = null) {
+    if (audioDevicePopoverOpen && audioDevicePopoverTab === tab) {
+        closeAudioDevicePopover();
+        return;
+    }
+    closeUserVolumePopover();
+    if (typeof window.__closeMoreMenu === 'function') window.__closeMoreMenu();
+    document.querySelectorAll('.control-btn-wrapper.active').forEach((w) => w.classList.remove('active'));
+
+    if (!audioDevicePopoverEl) {
+        audioDevicePopoverEl = document.createElement('div');
+        audioDevicePopoverEl.id = 'audioDevicePopover';
+        audioDevicePopoverEl.className = 'audio-device-popover hidden';
+        audioDevicePopoverEl.setAttribute('role', 'dialog');
+        audioDevicePopoverEl.setAttribute('aria-label', '音频设备选择');
+        audioDevicePopoverEl.addEventListener('click', (e) => e.stopPropagation());
+        audioDevicePopoverEl.addEventListener('pointerdown', (e) => e.stopPropagation());
+        document.body.appendChild(audioDevicePopoverEl);
+    }
+
+    audioDevicePopoverTab = tab === 'speaker' ? 'speaker' : 'mic';
+    audioDeviceAnchorEl = anchorEl || document.getElementById(tab === 'speaker' ? 'speakerControlWrapper' : 'micControlWrapper') || document.querySelector('.main-controls');
+    audioDevicePopoverOpen = true;
+
+    await enumerateAudioDevices();
+    renderAudioDevicePopoverContent();
+    audioDevicePopoverEl.classList.remove('hidden');
+    positionAudioDevicePopover(audioDeviceAnchorEl);
+}
+
+// 绑定麦克风 / 扬声器音量浮层底部的「设备」切换按钮
+(function bindAudioDeviceTriggers() {
+    const micTrigger = document.getElementById('micDeviceTriggerBtn');
+    const spkTrigger = document.getElementById('speakerDeviceTriggerBtn');
+    if (micTrigger) {
+        micTrigger.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openAudioDevicePopover('mic', document.getElementById('micControlWrapper'));
+        });
+    }
+    if (spkTrigger) {
+        spkTrigger.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openAudioDevicePopover('speaker', document.getElementById('speakerControlWrapper'));
+        });
+    }
+    document.addEventListener('pointerdown', (e) => {
+        if (!audioDevicePopoverOpen) return;
+        if (
+            e.target.closest('#audioDevicePopover') ||
+            e.target.closest('#micDeviceTriggerBtn') ||
+            e.target.closest('#speakerDeviceTriggerBtn')
+        ) {
+            return;
+        }
+        closeAudioDevicePopover();
+    });
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && audioDevicePopoverOpen) {
+            closeAudioDevicePopover();
+        }
+    });
+    // 热插拔监听：设备接入或断开时自动刷新列表，当前选中设备拔出则自动回退系统默认
+    if (navigator.mediaDevices && typeof navigator.mediaDevices.addEventListener === 'function') {
+        navigator.mediaDevices.addEventListener('devicechange', async () => {
+            const { inputs, outputs } = await enumerateAudioDevices();
+            if (selectedMicDeviceId && !inputs.some((d) => d.deviceId === selectedMicDeviceId)) {
+                await switchMicDevice('', { silent: true });
+                showChatToast('原麦克风已断开，已自动切换回系统默认', 'warn', 2800);
+            }
+            if (selectedSpeakerDeviceId && !outputs.some((d) => d.deviceId === selectedSpeakerDeviceId)) {
+                await applySpeakerDevice('', { silent: true });
+                showChatToast('原扬声器已断开，已自动切换回系统默认', 'warn', 2800);
+            }
+            if (audioDevicePopoverOpen) {
+                renderAudioDevicePopoverContent();
+                positionAudioDevicePopover(audioDeviceAnchorEl);
+            }
+        });
+    }
+    updateDeviceTriggerButtonsUI();
+})();
 
 // 任意用户交互自动唤醒远端 Web Audio 播放上下文（兼容 iOS Safari / Chrome 自动播放策略）
 ['pointerdown', 'touchend', 'click', 'keydown'].forEach((evName) => {
@@ -964,7 +1486,7 @@ document.addEventListener('visibilitychange', async () => {
         if (audioTrack.readyState === 'ended') {
             console.warn('[M9] 本地麦克风音轨已结束，尝试重新获取');
             try {
-                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: buildMicAudioConstraints(), video: false });
                 const newTrack = stream.getAudioTracks()[0];
                 // 替换所有 PeerConnection 中的音轨
                 peerConnections.forEach((pc) => {
@@ -4626,6 +5148,7 @@ function logout() {
     }
     
     // 清理 Web Audio API 资源
+    if (micSourceNode) { try { micSourceNode.disconnect(); } catch(e) {} micSourceNode = null; }
     if (micGainNode) { try { micGainNode.disconnect(); } catch(e) {} micGainNode = null; }
     if (micGainDest) { try { micGainDest.disconnect(); } catch(e) {} micGainDest = null; }
     if (audioMixDest) { try { audioMixDest.disconnect(); } catch(e) {} audioMixDest = null; }
@@ -6062,6 +6585,7 @@ function cleanupAllMedia() {
     remoteAudioByUser.clear(); // BUGFIX: M11 同步清理
     Array.from(remoteAudioNodesByUser.keys()).forEach((u) => detachRemoteUserAudioGraph(u));
     // 断开 Web Audio 节点（不关闭 audioContext，因为可能重用）
+    if (micSourceNode) { try { micSourceNode.disconnect(); } catch(e) {} micSourceNode = null; }
     if (micGainNode) { try { micGainNode.disconnect(); } catch(e) {} micGainNode = null; }
     if (micGainDest) { try { micGainDest.disconnect(); } catch(e) {} micGainDest = null; }
     if (audioMixDest) { try { audioMixDest.disconnect(); } catch(e) {} audioMixDest = null; }
@@ -6192,22 +6716,14 @@ async function toggleAudio() {
     if (!audioTrack) {
         // 首次开麦，请求麦克风权限
         try {
-            const audioConstraints = {
-                echoCancellation: true,
-                noiseSuppression: denoiseEnabled,
-                autoGainControl: true
-            };
-            if (!mobile) {
-                audioConstraints.sampleRate = 48000;
-                audioConstraints.sampleSize = 16;
-                audioConstraints.channelCount = 1;
-            }
+            const audioConstraints = buildMicAudioConstraints();
             const micStream = await navigator.mediaDevices.getUserMedia({
                 audio: audioConstraints,
                 video: false
             });
             
             audioTrack = micStream.getAudioTracks()[0];
+            enumerateAudioDevices().catch(() => {});
             
             let sendTrack; // 实际发送给 PeerConnection 的音轨
             
@@ -6227,11 +6743,14 @@ async function toggleAudio() {
                 if (!audioMixDest) {
                     audioMixDest = audioContext.createMediaStreamDestination();
                 }
-                const source = audioContext.createMediaStreamSource(micStream);
+                if (micSourceNode) {
+                    try { micSourceNode.disconnect(); } catch (_) {}
+                }
+                micSourceNode = audioContext.createMediaStreamSource(micStream);
                 micGainNode = audioContext.createGain();
                 micGainNode.gain.value = micVolume;
                 micGainDest = audioContext.createMediaStreamDestination();
-                source.connect(micGainNode);
+                micSourceNode.connect(micGainNode);
                 micGainNode.connect(micGainDest);
                 micGainNode.connect(audioMixDest);
                 
@@ -6447,19 +6966,9 @@ async function toggleDenoise() {
     if (localStream && audioTrack) {
         const mobile = isMobileDevice();
         try {
-            // 重新获取音频流，切换降噪设置
-            const audioConstraints = {
-                echoCancellation: true,
-                noiseSuppression: denoiseEnabled,
-                autoGainControl: true
-            };
-            if (!mobile) {
-                audioConstraints.sampleRate = 48000;
-                audioConstraints.sampleSize = 16;
-                audioConstraints.channelCount = 1;
-            }
+            // 重新获取音频流，切换降噪设置（保持已选麦克风设备）
             const newStream = await navigator.mediaDevices.getUserMedia({
-                audio: audioConstraints,
+                audio: buildMicAudioConstraints(),
                 video: false
             });
             
@@ -6478,12 +6987,13 @@ async function toggleDenoise() {
                 // 移动端: 直接使用原生音轨
                 sendTrack = newTrack;
             } else {
-                // 桌面端: 重新连接 GainNode 管线
+                // 桌面端: 重新连接 GainNode 管线（彻底断开旧 micSourceNode，避免双麦叠加）
                 if (micGainNode && audioContext) {
-                    if (micGainNode._source) try { micGainNode._source.disconnect(); } catch(e) {}
-                    const source = audioContext.createMediaStreamSource(newStream);
-                    micGainNode._source = source;
-                    source.connect(micGainNode);
+                    if (micSourceNode) {
+                        try { micSourceNode.disconnect(); } catch (e) {}
+                    }
+                    micSourceNode = audioContext.createMediaStreamSource(newStream);
+                    micSourceNode.connect(micGainNode);
                     if (micGainDest) micGainNode.connect(micGainDest);
                     if (audioMixDest) micGainNode.connect(audioMixDest);
                 }
@@ -7312,6 +7822,9 @@ function createPeerConnection(remoteUserName) {
                 audio.srcObject = new MediaStream(); // 初始化为空共享流
                 remoteAudioByUser.set(remoteUserName, audio);
                 remoteAudioElements.add(audio);
+                if (selectedSpeakerDeviceId) {
+                    applySpeakerDeviceToTarget(audio, selectedSpeakerDeviceId).catch(() => {});
+                }
             }
             // 向共享流中添加 track（重复 add 是 no-op）
             if (audio.srcObject && !audio.srcObject.getAudioTracks().includes(event.track)) {

@@ -102,7 +102,7 @@ try {
       clickableAvatars,
     };
   });
-  assert(deskInit.ver === (process.env.MR_EXPECTED_VERSION || 'v3.8.2'), `Version badge is v3.8.1 (got ${deskInit.ver})`);
+  assert(deskInit.ver === (process.env.MR_EXPECTED_VERSION || 'v3.9.0'), `Version badge is v3.8.1 (got ${deskInit.ver})`);
   assert(deskInit.spkMax === '200', `Master speaker slider max upgraded to 200% (got ${deskInit.spkMax})`);
   assert(deskInit.ctxState === 'running' && deskInit.masterGain === 1 && deskInit.aliceGain === 1 && deskInit.bobGain === 1, `Web Audio mixer running with 1.0 gains (${JSON.stringify(deskInit)})`);
   assert(deskInit.aliceRawMuted === true, `Off-DOM <audio> stays muted when Web Audio ctx is running (zero double-voice echo)`);

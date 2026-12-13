@@ -315,6 +315,7 @@ MR_URL=https://localhost:6789/ node test/test-ui-polish-v38.mjs
 
 | 编号 | 套件文件 | 覆盖版本与核心功能点 | 断言数 | 优先级 |
 |---|---|---|---|---|
+| TC-V3-00 | `test/test-audio-devices-v39.mjs` | `v3.9.0` 麦克风与扬声器设备选择：设备枚举去重、未开麦预选与持久化、通话中无缝热切换麦克风（停旧轨切新轨）、扬声器 `setSinkId` 同步覆盖 `AudioContext`/远端 `<audio>`/共享屏幕 `<video>`、`devicechange` 拔插自动回退系统默认、无 `setSinkId` 浏览器（iOS Safari）系统输出提示、Duo 竖屏「更多」菜单入口 | 12 | P0 |
 | TC-V3-01 | `test/test-backend-hardening.mjs` | `v3.8.2` 后端加固：`/api/health`、Push HTTPS 校验与非法退订拦截、`/api/nuke` 默认弱口令拒签、124 次畸形/空载荷 fuzz 零崩溃、异步 `scrypt` 加密频道创建与验密、直切频道自动退旧防幽灵并保留 `deleteAt`、跨频道 WebRTC 信令严格隔离、聊天字段白名单、`add-reaction` 原型污染防御、`kick-user` 全状态清理与通知房主 | 14 | P0 |
 | TC-V3-02 | `test/push-api.js` | Web Push VAPID 公钥、订阅原子落盘、重复订阅幂等、缺字段 400、退订清理 | 6 | P1 |
 | TC-V3-03 | `test/test-ui-polish-v38.mjs` | `v3.8.0–v3.8.1` UI 逻辑优化：语音舞台（`#voiceStage`）说话光环与共享时自动隐藏、单人音量控制严格收归左侧频道栏（`.channel-participant-vol-btn` / 不在中间舞台触发）、桌面右侧进频道折叠为「可拉入在线好友」、消除竖屏画中画与旧缩小按钮重叠、桌面端隐藏横竖屏按钮与重复挂断钮、iPhone 竖屏单行顶栏、毛玻璃 Toast & 确认弹窗替代原生 `alert`/`confirm`、侧栏底栏版本号与实时连接状态灯 | 14 | P0 |
