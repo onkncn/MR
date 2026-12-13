@@ -5,7 +5,7 @@ const require = createRequire(import.meta.url);
 const puppeteer = require('puppeteer-core');
 
 const URL = (process.env.MR_URL || 'https://localhost:6800/').replace(/\/?$/, '/');
-const EXPECTED_VER = process.env.MR_EXPECTED_VERSION || 'v3.9.0';
+const EXPECTED_VER = process.env.MR_EXPECTED_VERSION || 'v3.10.0';
 const bin = ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable'].find((p) => fs.existsSync(p));
 if (!bin) throw new Error('No chromium binary');
 
@@ -99,6 +99,14 @@ try {
 
     const ver = document.getElementById('appVersionTag')?.textContent?.trim();
 
+    const micBtnEl = document.getElementById('micDeviceTriggerBtn');
+    const spkBtnEl = document.getElementById('speakerDeviceTriggerBtn');
+    const iconOnlyButtonsOk = Boolean(
+      micBtnEl && spkBtnEl &&
+      micBtnEl.textContent.trim() === '' && spkBtnEl.textContent.trim() === '' &&
+      micBtnEl.querySelector('svg') && spkBtnEl.querySelector('svg')
+    );
+
     // Open mic device popover
     await openAudioDevicePopover('mic', document.getElementById('micControlWrapper'));
     const pop = document.getElementById('audioDevicePopover');
@@ -164,6 +172,7 @@ try {
 
     return {
       ver,
+      iconOnlyButtonsOk,
       popVisible: !pop.classList.contains('hidden'),
       popInViewport: popRect.left >= 0 && popRect.right <= 1280 && popRect.top >= 0 && popRect.bottom <= 900,
       micItems,
@@ -183,6 +192,7 @@ try {
   });
 
   assert(deskRes.ver === EXPECTED_VER, `Version tag is ${EXPECTED_VER} (got ${deskRes.ver})`);
+  assert(deskRes.iconOnlyButtonsOk, `Mic & speaker device trigger buttons are pure icon-only (zero text overflow)`);
   assert(deskRes.popInViewport && deskRes.micItems.length === 3 && deskRes.micItems[0].id === '', `Mic picker opens inside viewport with 系统默认 + 2 real mics (${JSON.stringify(deskRes.micItems)})`);
   assert(deskRes.preSaved.micId === 'usb-mic-1' && deskRes.micTriggerCustom, `Pre-selecting mic persists usb-mic-1 & marks trigger custom`);
   assert(deskRes.firstGumDeviceId === 'usb-mic-1', `Opening mic passes selected deviceId ideal=usb-mic-1 (${deskRes.firstGumDeviceId})`);

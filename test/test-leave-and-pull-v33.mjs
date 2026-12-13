@@ -60,7 +60,7 @@ try {
 
   // Verify version tag
   const ver = await pageA.$eval('#appVersionTag', (e) => e.textContent.trim());
-  assert(ver === (process.env.MR_EXPECTED_VERSION || 'v3.9.0'), `Version badge is v3.8.1 (got ${ver})`);
+  assert(ver === (process.env.MR_EXPECTED_VERSION || 'v3.10.0'), `Version badge is v3.8.1 (got ${ver})`);
 
   // A creates a password-protected channel and joins it
   await pageA.click('#placeholderCreateBtn');

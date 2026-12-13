@@ -23,12 +23,212 @@ let customAudioPlaying = false;
 let customAudioDuration = 0;        // 音频总时长（秒）
 let customAudioTimeInterval = null;  // 时间更新定时器
 
-// Web Audio API — 麦克风音量增益 + 音频混合
+// Web Audio API — 麦克风音量增益 + AI 神经网络降噪管线 + 音频混合
 let audioContext = null;
 let micSourceNode = null;
+let micHighpassNode = null;
+let rnnoiseWorkletNode = null;
+let micLimiterNode = null;
 let micGainNode = null;
 let micGainDest = null;
 let audioMixDest = null;  // 最终混合输出（麦克风 + 屏幕音频）
+
+// v3.10.0: RNNoise 神经网络 AI 降噪状态（支持 ai / standard / off 三档 + balanced / strong 强度 + 持久化）
+const DENOISE_STORAGE_KEY = 'mr_denoise_settings_v1';
+let denoiseMode = 'ai';           // 'ai' | 'standard' | 'off'
+let denoiseStrength = 'balanced'; // 'balanced' | 'strong'
+let rnnoiseWasmBytesPromise = null;
+let rnnoiseWorkletLoadedCtx = null;
+let rnnoiseEngineReady = false;
+let rnnoiseTelemetry = { vad: 0, gateActive: false, reductionDb: 0 };
+let denoisePopoverEl = null;
+let denoisePopoverOpen = false;
+
+(function loadSavedDenoiseSettings() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(DENOISE_STORAGE_KEY) || '{}');
+        if (raw && typeof raw === 'object') {
+            if (raw.mode === 'ai' || raw.mode === 'standard' || raw.mode === 'off') {
+                denoiseMode = raw.mode;
+            }
+            if (raw.strength === 'balanced' || raw.strength === 'strong') {
+                denoiseStrength = raw.strength;
+            }
+        }
+    } catch (e) {}
+    denoiseEnabled = denoiseMode !== 'off';
+})();
+
+function persistDenoiseSettings() {
+    try {
+        localStorage.setItem(DENOISE_STORAGE_KEY, JSON.stringify({
+            mode: denoiseMode,
+            strength: denoiseStrength
+        }));
+    } catch (e) {}
+}
+
+function supportsRnnoiseWorklet() {
+    return Boolean(
+        typeof window !== 'undefined' &&
+        typeof WebAssembly === 'object' &&
+        typeof AudioWorkletNode === 'function' &&
+        typeof (window.AudioContext || window.webkitAudioContext) === 'function'
+    );
+}
+
+function loadRnnoiseWasmBytes() {
+    if (!rnnoiseWasmBytesPromise) {
+        rnnoiseWasmBytesPromise = fetch('vendor/rnnoise.wasm', { cache: 'force-cache' })
+            .then((res) => {
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                return res.arrayBuffer();
+            })
+            .catch((err) => {
+                rnnoiseWasmBytesPromise = null;
+                throw err;
+            });
+    }
+    return rnnoiseWasmBytesPromise;
+}
+
+function destroyMicProcessingNodes() {
+    if (rnnoiseWorkletNode) {
+        try { rnnoiseWorkletNode.port.postMessage({ type: 'destroy' }); } catch (_) {}
+        try { rnnoiseWorkletNode.disconnect(); } catch (_) {}
+        rnnoiseWorkletNode = null;
+    }
+    rnnoiseEngineReady = false;
+    if (micHighpassNode) { try { micHighpassNode.disconnect(); } catch (_) {} micHighpassNode = null; }
+    if (micLimiterNode) { try { micLimiterNode.disconnect(); } catch (_) {} micLimiterNode = null; }
+    if (micSourceNode) { try { micSourceNode.disconnect(); } catch (_) {} micSourceNode = null; }
+    if (micGainNode) { try { micGainNode.disconnect(); } catch (_) {} micGainNode = null; }
+    if (micGainDest) { try { micGainDest.disconnect(); } catch (_) {} micGainDest = null; }
+    if (audioMixDest) { try { audioMixDest.disconnect(); } catch (_) {} audioMixDest = null; }
+}
+
+async function ensureMicProcessingChain(micStream) {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!audioContext || audioContext.state === 'closed') {
+        try {
+            audioContext = new AudioCtx({ sampleRate: 48000, latencyHint: 'interactive' });
+        } catch (_) {
+            audioContext = new AudioCtx();
+        }
+        rnnoiseWorkletLoadedCtx = null;
+    }
+    if (audioContext.state === 'suspended') {
+        await audioContext.resume();
+    }
+    if (!audioMixDest) {
+        audioMixDest = audioContext.createMediaStreamDestination();
+    }
+    if (!micGainNode) {
+        micGainNode = audioContext.createGain();
+        micGainNode.gain.value = micVolume;
+        micGainDest = audioContext.createMediaStreamDestination();
+        micGainNode.connect(micGainDest);
+        micGainNode.connect(audioMixDest);
+    }
+
+    // 85Hz 高通滤波器（消除空调嗡鸣、桌面低频震动与喷麦噗声；关闭降噪时设为 20Hz 平直直通）
+    if (!micHighpassNode) {
+        micHighpassNode = audioContext.createBiquadFilter();
+        micHighpassNode.type = 'highpass';
+        micHighpassNode.Q.value = 0.707;
+    }
+    micHighpassNode.frequency.value = denoiseMode === 'off' ? 20 : 85;
+
+    // 柔和防破音限幅器（防止大声说话或高增益爆音）
+    if (!micLimiterNode) {
+        micLimiterNode = audioContext.createDynamicsCompressor();
+        micLimiterNode.threshold.value = -6;
+        micLimiterNode.knee.value = 12;
+        micLimiterNode.ratio.value = 4;
+        micLimiterNode.attack.value = 0.003;
+        micLimiterNode.release.value = 0.15;
+    }
+
+    // 尝试加载并实例化本地 RNNoise WASM AudioWorklet（失败时无缝回退至高通+系统降噪）
+    if (!rnnoiseWorkletNode && supportsRnnoiseWorklet() && audioContext.audioWorklet) {
+        try {
+            const wasmBytes = await loadRnnoiseWasmBytes();
+            if (rnnoiseWorkletLoadedCtx !== audioContext) {
+                await audioContext.audioWorklet.addModule('rnnoise-worklet.js?v=3100');
+                rnnoiseWorkletLoadedCtx = audioContext;
+            }
+            const node = new AudioWorkletNode(audioContext, 'rnnoise-processor', {
+                numberOfInputs: 1,
+                numberOfOutputs: 1,
+                outputChannelCount: [1],
+                processorOptions: {
+                    mode: denoiseMode,
+                    strength: denoiseStrength,
+                    wasmBytes: wasmBytes.slice(0)
+                }
+            });
+            node.port.onmessage = (ev) => {
+                const d = ev && ev.data;
+                if (!d) return;
+                if (d.type === 'ready') {
+                    rnnoiseEngineReady = Boolean(d.ok);
+                    console.log('[RNNoise] 神经网络引擎就绪:', rnnoiseEngineReady, 'sampleRate:', d.sampleRate);
+                    updateDenoiseButton();
+                    if (denoisePopoverOpen) renderDenoisePopoverContent();
+                } else if (d.type === 'telemetry') {
+                    rnnoiseTelemetry = d;
+                    updateDenoiseMeterLive();
+                } else if (d.type === 'error') {
+                    rnnoiseEngineReady = false;
+                    console.warn('[RNNoise] Worklet 初始化失败，回退标准降噪:', d.message);
+                    if (audioTrack && denoiseMode === 'ai' && typeof audioTrack.applyConstraints === 'function') {
+                        audioTrack.applyConstraints({ noiseSuppression: true }).catch(() => {});
+                    }
+                    if (denoisePopoverOpen) renderDenoisePopoverContent();
+                }
+            };
+            rnnoiseWorkletNode = node;
+            // 乐观标记就绪（待 ready 消息二次确认）
+            rnnoiseEngineReady = true;
+        } catch (err) {
+            console.warn('[RNNoise] 加载 AudioWorklet 失败，自动回退标准降噪:', err && err.message ? err.message : err);
+            rnnoiseWorkletNode = null;
+            rnnoiseEngineReady = false;
+            if (audioTrack && denoiseMode === 'ai' && typeof audioTrack.applyConstraints === 'function') {
+                audioTrack.applyConstraints({ noiseSuppression: true }).catch(() => {});
+            }
+        }
+    } else if (rnnoiseWorkletNode) {
+        rnnoiseWorkletNode.port.postMessage({ type: 'config', mode: denoiseMode, strength: denoiseStrength });
+    }
+
+    // 重新挂载输入源到管线首端（彻底断开旧 source，避免双麦叠加）
+    if (micSourceNode) {
+        try { micSourceNode.disconnect(); } catch (_) {}
+    }
+    try { micHighpassNode.disconnect(); } catch (_) {}
+    if (rnnoiseWorkletNode) { try { rnnoiseWorkletNode.disconnect(); } catch (_) {} }
+    try { micLimiterNode.disconnect(); } catch (_) {}
+
+    micSourceNode = audioContext.createMediaStreamSource(micStream);
+    micSourceNode.connect(micHighpassNode);
+    if (rnnoiseWorkletNode) {
+        micHighpassNode.connect(rnnoiseWorkletNode);
+        rnnoiseWorkletNode.connect(micLimiterNode);
+    } else {
+        micHighpassNode.connect(micLimiterNode);
+    }
+    micLimiterNode.connect(micGainNode);
+
+    return audioMixDest.stream.getAudioTracks()[0] || null;
+}
+
+// 页面切回前台时顺便唤醒本地降噪 AudioContext（兼容 iOS Safari）
+document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && audioContext && audioContext.state === 'suspended' && audioEnabled) {
+        audioContext.resume().catch(() => {});
+    }
+});
 const remoteAudioElements = new Set(); // 追踪远程音频元素
 const remoteAudioByUser = new Map(); // BUGFIX: M11 按用户名索引 Audio 元素
 // v3.7.0: 统一 Web Audio 远端播放总线（修复扬声器滑块未命中脱离 DOM 的 Audio + 突破 iOS audio.volume 只读与 100% 上限）
@@ -494,6 +694,7 @@ document.addEventListener('keydown', (e) => {
 window.addEventListener('resize', () => {
     if (userVolumePopoverTarget) closeUserVolumePopover();
     if (audioDevicePopoverOpen) closeAudioDevicePopover();
+    if (denoisePopoverOpen) closeDenoisePopover();
 });
 
 // ====== v3.9.0: 麦克风与扬声器设备选择（实时热切换 + 持久化 + 热插拔监听） ======
@@ -535,9 +736,12 @@ function supportsAudioOutputSelection() {
 
 function buildMicAudioConstraints(deviceId = selectedMicDeviceId) {
     const mobile = isMobileDevice();
+    // AI 深度降噪由本地 RNNoise WASM 承担时关闭浏览器原生 NS（避免双重 DSP 损伤人声清晰度）；
+    // 仅在标准降噪模式或不支持 AudioWorklet 兜底时开启浏览器原生 NS
+    const useBrowserNS = denoiseMode === 'standard' || (denoiseMode === 'ai' && !supportsRnnoiseWorklet());
     const audioConstraints = {
         echoCancellation: true,
-        noiseSuppression: denoiseEnabled,
+        noiseSuppression: useBrowserNS,
         autoGainControl: true
     };
     if (!mobile) {
@@ -708,13 +912,13 @@ async function switchMicDevice(deviceId, opts = {}) {
                 }
             });
         } else {
-            // 桌面端：直接无缝替换 Web Audio source 节点，audioMixDest 音轨不变，零断流、零重协商
-            if (micGainNode && audioContext) {
+            // 桌面端（或已启用 Web Audio AI 降噪管线）：无缝替换输入源到管线首端（保留 RNNoise + 高通 + 增益，零断流）
+            if ((micHighpassNode || micGainNode) && audioContext) {
                 if (micSourceNode) {
                     try { micSourceNode.disconnect(); } catch (_) {}
                 }
                 micSourceNode = audioContext.createMediaStreamSource(newStream);
-                micSourceNode.connect(micGainNode);
+                micSourceNode.connect(micHighpassNode || micGainNode);
             } else {
                 const oldSendTrack = localStream.getAudioTracks()[0];
                 if (oldSendTrack) localStream.removeTrack(oldSendTrack);
@@ -936,6 +1140,7 @@ async function openAudioDevicePopover(tab = 'mic', anchorEl = null) {
         return;
     }
     closeUserVolumePopover();
+    closeDenoisePopover();
     if (typeof window.__closeMoreMenu === 'function') window.__closeMoreMenu();
     document.querySelectorAll('.control-btn-wrapper.active').forEach((w) => w.classList.remove('active'));
 
@@ -1877,7 +2082,7 @@ toggleScreenShareBtn.addEventListener('click', (e) => {
 });
 toggleDenoiseBtn.addEventListener('click', (e) => {
     e.stopPropagation();
-    toggleDenoise();
+    openDenoisePopover(toggleDenoiseBtn);
 });
 if (toggleTtsBtn) {
     toggleTtsBtn.addEventListener('click', (e) => {
@@ -2752,8 +2957,8 @@ document.querySelector('.chat-header')?.addEventListener('click', (e) => {
         const denoiseBtn = document.getElementById('toggleDenoiseBtn');
         const denoiseStatus = document.getElementById('moreMenuDenoiseStatus');
         if (denoiseBtn && denoiseStatus) {
-            const on = denoiseBtn.classList.contains('active');
-            denoiseStatus.textContent = on ? '开' : '关';
+            const on = denoiseMode !== 'off';
+            denoiseStatus.textContent = denoiseMode === 'ai' ? 'AI' : (denoiseMode === 'standard' ? '标准' : '关');
             denoiseStatus.classList.toggle('off', !on);
         }
         const ttsBtn = document.getElementById('toggleTtsBtn');
@@ -5147,12 +5352,9 @@ function logout() {
         window.speechSynthesis.cancel();
     }
     
-    // 清理 Web Audio API 资源
-    if (micSourceNode) { try { micSourceNode.disconnect(); } catch(e) {} micSourceNode = null; }
-    if (micGainNode) { try { micGainNode.disconnect(); } catch(e) {} micGainNode = null; }
-    if (micGainDest) { try { micGainDest.disconnect(); } catch(e) {} micGainDest = null; }
-    if (audioMixDest) { try { audioMixDest.disconnect(); } catch(e) {} audioMixDest = null; }
-    if (audioContext && audioContext.state !== 'closed') { audioContext.close().catch(e => console.warn('[Audio] close:', e.message || e)); audioContext = null; }
+    // 清理 Web Audio API 资源（含 RNNoise WASM 内存释放）
+    destroyMicProcessingNodes();
+    if (audioContext && audioContext.state !== 'closed') { audioContext.close().catch(e => console.warn('[Audio] close:', e.message || e)); audioContext = null; rnnoiseWorkletLoadedCtx = null; }
     
     // 清理媒体状态
     audioTrack = null;
@@ -6584,11 +6786,8 @@ function cleanupAllMedia() {
     remoteAudioElements.clear();
     remoteAudioByUser.clear(); // BUGFIX: M11 同步清理
     Array.from(remoteAudioNodesByUser.keys()).forEach((u) => detachRemoteUserAudioGraph(u));
-    // 断开 Web Audio 节点（不关闭 audioContext，因为可能重用）
-    if (micSourceNode) { try { micSourceNode.disconnect(); } catch(e) {} micSourceNode = null; }
-    if (micGainNode) { try { micGainNode.disconnect(); } catch(e) {} micGainNode = null; }
-    if (micGainDest) { try { micGainDest.disconnect(); } catch(e) {} micGainDest = null; }
-    if (audioMixDest) { try { audioMixDest.disconnect(); } catch(e) {} audioMixDest = null; }
+    // 断开 Web Audio 节点并释放 RNNoise WASM 实例（不关闭 audioContext 以便重用）
+    destroyMicProcessingNodes();
     // 清理自定义音频
     stopCustomAudio();
     customAudioBuffer = null;
@@ -6727,37 +6926,19 @@ async function toggleAudio() {
             
             let sendTrack; // 实际发送给 PeerConnection 的音轨
             
-            if (mobile) {
-                // 移动端: 跳过 Web Audio API 管线，直接使用原生音轨
+            if (mobile && denoiseMode !== 'ai') {
+                // 移动端非 AI 模式: 跳过 Web Audio API 管线，直接使用原生音轨（最低功耗）
                 sendTrack = audioTrack;
                 console.log('[Mobile] 直接使用原生麦克风音轨');
-                console.log('[Mobile] audioTrack:', audioTrack.id, 'enabled:', audioTrack.enabled, 'readyState:', audioTrack.readyState);
             } else {
-                // 桌面端: 建立 Web Audio API 管线：麦克风 → GainNode → 混合输出
-                if (!audioContext) {
-                    audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                // 桌面端（及移动端 AI 深度降噪模式）: 建立 高通 → RNNoise WASM → 限幅 → GainNode → 混合输出
+                try {
+                    sendTrack = await ensureMicProcessingChain(micStream);
+                } catch (chainErr) {
+                    console.warn('[Audio] 建立 AI 降噪管线失败，降级原生音轨:', chainErr);
+                    sendTrack = null;
                 }
-                if (audioContext.state === 'suspended') {
-                    await audioContext.resume();
-                }
-                if (!audioMixDest) {
-                    audioMixDest = audioContext.createMediaStreamDestination();
-                }
-                if (micSourceNode) {
-                    try { micSourceNode.disconnect(); } catch (_) {}
-                }
-                micSourceNode = audioContext.createMediaStreamSource(micStream);
-                micGainNode = audioContext.createGain();
-                micGainNode.gain.value = micVolume;
-                micGainDest = audioContext.createMediaStreamDestination();
-                micSourceNode.connect(micGainNode);
-                micGainNode.connect(micGainDest);
-                micGainNode.connect(audioMixDest);
-                
-                sendTrack = audioMixDest.stream.getAudioTracks()[0];
                 if (!sendTrack) {
-                    // Web Audio API 未产出 track，降级到原生音轨
-                    console.warn('Web Audio API 未产出音轨，降级使用原生音轨');
                     sendTrack = audioTrack;
                 }
             }
@@ -6960,88 +7141,316 @@ function updateSpeakingIndicators() {
     });
 }
 
-async function toggleDenoise() {
-    denoiseEnabled = !denoiseEnabled;
-    
-    if (localStream && audioTrack) {
-        const mobile = isMobileDevice();
-        try {
-            // 重新获取音频流，切换降噪设置（保持已选麦克风设备）
-            const newStream = await navigator.mediaDevices.getUserMedia({
-                audio: buildMicAudioConstraints(),
-                video: false
-            });
-            
-            const newTrack = newStream.getAudioTracks()[0];
-            newTrack.enabled = audioEnabled;
-            
-            // BUGFIX: C5 降噪切换：先接新 track 再停旧 track，避免对方短暂无音频
-            const oldTrack = audioTrack;
-            const oldSendTrack = localStream.getAudioTracks()[0];
-            audioTrack = newTrack;
-            if (oldSendTrack) localStream.removeTrack(oldSendTrack);
+// ====== v3.10.0: AI 深度降噪三档无感热切换（零断流、无需重调 getUserMedia） ======
+function replaceAudioTrackAcrossPeers(nextTrack) {
+    if (!nextTrack || !localStream) return;
+    const oldSendTrack = localStream.getAudioTracks()[0];
+    if (oldSendTrack === nextTrack) return;
+    if (oldSendTrack) localStream.removeTrack(oldSendTrack);
+    localStream.addTrack(nextTrack);
+    peerConnections.forEach((pc) => {
+        const audioTransceiver = pc.getTransceivers().find((t) => t.receiver?.track?.kind === 'audio');
+        const audioSender = audioTransceiver ? audioTransceiver.sender : null;
+        const fallbackSender = !audioSender ? pc.getSenders().find((s) => s.track?.kind === 'audio') || null : null;
+        const nullTrackSender = (!audioSender && !fallbackSender) ? pc.getSenders().find((s) => s.track === null) || null : null;
+        const finalSender = audioSender || fallbackSender || nullTrackSender;
+        if (finalSender) {
+            finalSender.replaceTrack(nextTrack).catch((e) => console.warn('[Denoise] replaceTrack 失败:', e));
+        }
+    });
+}
 
-            let sendTrack;
-            
-            if (mobile) {
-                // 移动端: 直接使用原生音轨
-                sendTrack = newTrack;
-            } else {
-                // 桌面端: 重新连接 GainNode 管线（彻底断开旧 micSourceNode，避免双麦叠加）
-                if (micGainNode && audioContext) {
-                    if (micSourceNode) {
-                        try { micSourceNode.disconnect(); } catch (e) {}
-                    }
-                    micSourceNode = audioContext.createMediaStreamSource(newStream);
-                    micSourceNode.connect(micGainNode);
-                    if (micGainDest) micGainNode.connect(micGainDest);
-                    if (audioMixDest) micGainNode.connect(audioMixDest);
+async function setDenoiseMode(nextMode, nextStrength = denoiseStrength, opts = {}) {
+    if (nextMode !== 'ai' && nextMode !== 'standard' && nextMode !== 'off') return;
+    if (nextStrength !== 'balanced' && nextStrength !== 'strong') nextStrength = 'balanced';
+
+    denoiseMode = nextMode;
+    denoiseStrength = nextStrength;
+    denoiseEnabled = denoiseMode !== 'off';
+    persistDenoiseSettings();
+    updateDenoiseButton();
+
+    if (audioTrack && localStream) {
+        try {
+            // 若当前在移动端原声直通态切换到 AI 模式，动态接入 RNNoise AudioWorklet 管线
+            if (denoiseMode === 'ai' && !rnnoiseWorkletNode && supportsRnnoiseWorklet()) {
+                const processedTrack = await ensureMicProcessingChain(new MediaStream([audioTrack]));
+                if (processedTrack) {
+                    replaceAudioTrackAcrossPeers(processedTrack);
                 }
-                sendTrack = audioMixDest ? audioMixDest.stream.getAudioTracks()[0] : 
-                            (micGainDest ? micGainDest.stream.getAudioTracks()[0] : newTrack);
             }
-            
-            // 更新本地流
-            localStream.addTrack(sendTrack);
-            
-            // BUGFIX: A3 替换所有 PeerConnection 中的音轨（三重兜底，不遗漏 null-track sender）
-            peerConnections.forEach((pc) => {
-                const audioTransceiver = pc.getTransceivers()
-                    .find(t => t.receiver?.track?.kind === 'audio');
-                const audioSender = audioTransceiver ? audioTransceiver.sender : null;
-                const fallbackSender = !audioSender
-                    ? pc.getSenders().find(s => s.track?.kind === 'audio') || null : null;
-                const nullTrackSender = (!audioSender && !fallbackSender)
-                    ? pc.getSenders().find(s => s.track === null) || null : null;
-                const finalSender = audioSender || fallbackSender || nullTrackSender;
-                if (finalSender) {
-                    finalSender.replaceTrack(sendTrack).catch(e => console.warn('降噪切换 replaceTrack 失败:', e));
-                }
-            });
-            
-            console.log('AI降噪', denoiseEnabled ? '已开启' : '已关闭');
-            console.log('Track settings:', newTrack.getSettings());
-            // 等新 track 就位后再停旧 track
-            if (oldTrack && oldTrack !== audioTrack) oldTrack.stop();
+
+            // 实时更新高通滤波器与 RNNoise Worklet 参数（0ms 无感切换，绝不中断通话）
+            if (micHighpassNode) {
+                micHighpassNode.frequency.value = denoiseMode === 'off' ? 20 : 85;
+            }
+            if (rnnoiseWorkletNode) {
+                rnnoiseWorkletNode.port.postMessage({
+                    type: 'config',
+                    mode: denoiseMode,
+                    strength: denoiseStrength
+                });
+            }
+
+            // 原位切换浏览器原生 noiseSuppression（AI 模式由 RNNoise 接管则关掉原生 NS 避免人声发闷）
+            const wantBrowserNS = denoiseMode === 'standard' || (denoiseMode === 'ai' && !rnnoiseEngineReady);
+            if (typeof audioTrack.applyConstraints === 'function') {
+                await audioTrack.applyConstraints({ noiseSuppression: wantBrowserNS }).catch(() => {});
+            }
         } catch (err) {
-            console.error('切换降噪失败:', err);
-            denoiseEnabled = !denoiseEnabled;
-            return;
+            console.warn('[Denoise] 切换降噪模式异常:', err);
         }
     }
-    
-    updateDenoiseButton();
+
+    if (denoisePopoverOpen) {
+        renderDenoisePopoverContent();
+        positionDenoisePopover();
+    }
+
+    if (!opts.silent) {
+        const label = denoiseMode === 'ai'
+            ? `AI 深度降噪（${denoiseStrength === 'strong' ? '强力净化' : '均衡自然'}）`
+            : (denoiseMode === 'standard' ? '标准降噪（系统 + 高通滤波）' : '已关闭降噪（原声直通）');
+        showChatToast(label, denoiseMode === 'off' ? 'info' : 'ok', 2000);
+    }
+}
+
+async function toggleDenoise() {
+    const next = denoiseMode === 'off' ? 'ai' : 'off';
+    await setDenoiseMode(next, denoiseStrength);
 }
 
 function updateDenoiseButton() {
-    if (denoiseEnabled) {
-        toggleDenoiseBtn.classList.add('active');
-        toggleDenoiseBtn.title = 'AI降噪（已开启）';
+    if (!toggleDenoiseBtn) return;
+    const isOn = denoiseMode !== 'off';
+    const isAi = denoiseMode === 'ai';
+    toggleDenoiseBtn.classList.toggle('active', isOn);
+    toggleDenoiseBtn.classList.toggle('denoise-ai', isAi);
+    if (isAi) {
+        toggleDenoiseBtn.title = `AI 深度降噪（${denoiseStrength === 'strong' ? '强力' : '均衡'} · RNNoise）`;
+    } else if (denoiseMode === 'standard') {
+        toggleDenoiseBtn.title = '标准降噪（系统降噪 + 85Hz 高通）';
     } else {
-        toggleDenoiseBtn.classList.remove('active');
-        toggleDenoiseBtn.title = 'AI降噪（已关闭）';
+        toggleDenoiseBtn.title = '降噪已关闭（点击选择模式）';
+    }
+    const moreStatus = document.getElementById('moreMenuDenoiseStatus');
+    if (moreStatus) {
+        moreStatus.textContent = isAi ? 'AI' : (denoiseMode === 'standard' ? '标准' : '关');
+        moreStatus.classList.toggle('off', !isOn);
     }
 }
+updateDenoiseButton();
+
+function closeDenoisePopover() {
+    denoisePopoverOpen = false;
+    if (denoisePopoverEl) denoisePopoverEl.classList.add('hidden');
+}
+
+function positionDenoisePopover() {
+    if (!denoisePopoverEl) return;
+    const vw = window.innerWidth || document.documentElement.clientWidth || 390;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 844;
+    const popW = denoisePopoverEl.offsetWidth || 316;
+    const popH = denoisePopoverEl.offsetHeight || 280;
+    const margin = 12;
+
+    const btn = document.getElementById('toggleDenoiseBtn');
+    const btnRect = btn ? btn.getBoundingClientRect() : null;
+    const anchorRect = (btnRect && btnRect.width > 0)
+        ? btnRect
+        : (document.querySelector('.main-controls') || document.body).getBoundingClientRect();
+
+    const centerX = anchorRect.left + anchorRect.width / 2;
+    const left = Math.max(margin, Math.min(vw - popW - margin, centerX - popW / 2));
+    let top = anchorRect.top - popH - 12;
+    if (top < margin) top = Math.min(vh - popH - margin, anchorRect.bottom + 12);
+    top = Math.max(margin, top);
+
+    denoisePopoverEl.style.left = Math.round(left) + 'px';
+    denoisePopoverEl.style.top = Math.round(top) + 'px';
+}
+
+function updateDenoiseMeterLive() {
+    if (!denoisePopoverOpen || !denoisePopoverEl) return;
+    const statusEl = denoisePopoverEl.querySelector('.denoise-meter-status');
+    const dbEl = denoisePopoverEl.querySelector('.denoise-meter-db');
+    const fillEl = denoisePopoverEl.querySelector('.denoise-meter-fill');
+    if (!statusEl || !fillEl) return;
+    const vadPct = Math.round(Math.max(0, Math.min(1, rnnoiseTelemetry.vad || 0)) * 100);
+    const isVoice = !rnnoiseTelemetry.gateActive && vadPct >= 30;
+    statusEl.textContent = isVoice ? `人声保留中 · VAD ${vadPct}%` : `环境降噪中 · VAD ${vadPct}%`;
+    statusEl.classList.toggle('is-voice', isVoice);
+    if (dbEl) {
+        const db = Number(rnnoiseTelemetry.reductionDb || 0);
+        dbEl.textContent = db < -0.5 ? `${db.toFixed(1)} dB` : '0.0 dB';
+    }
+    fillEl.style.width = `${vadPct}%`;
+}
+
+function renderDenoisePopoverContent() {
+    if (!denoisePopoverEl) return;
+    denoisePopoverEl.innerHTML = '';
+
+    const header = document.createElement('div');
+    header.className = 'denoise-pop-header';
+
+    const titleGroup = document.createElement('div');
+    titleGroup.className = 'denoise-pop-title-group';
+    const title = document.createElement('span');
+    title.className = 'denoise-pop-title';
+    title.textContent = 'AI 降噪引擎';
+
+    const badge = document.createElement('span');
+    const activeRunning = Boolean(audioTrack && rnnoiseEngineReady && denoiseMode === 'ai');
+    badge.className = 'denoise-engine-badge' + (activeRunning ? ' is-ready' : '');
+    badge.textContent = activeRunning
+        ? 'RNNoise 运行中'
+        : (supportsRnnoiseWorklet() ? 'RNNoise WASM 就绪' : '浏览器降噪');
+
+    titleGroup.appendChild(title);
+    titleGroup.appendChild(badge);
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'audio-device-icon-btn';
+    closeBtn.title = '关闭';
+    closeBtn.setAttribute('aria-label', '关闭');
+    closeBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>';
+    closeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeDenoisePopover();
+    });
+
+    header.appendChild(titleGroup);
+    header.appendChild(closeBtn);
+    denoisePopoverEl.appendChild(header);
+
+    const list = document.createElement('div');
+    list.className = 'denoise-mode-list';
+    const modes = [
+        { key: 'ai', name: 'AI 深度降噪', tag: '推荐', desc: 'RNNoise 神经网络 + 神经 VAD 柔门 · 强力消除键盘/风扇/背景杂音' },
+        { key: 'standard', name: '标准降噪', tag: '', desc: '系统原生降噪 + 85Hz 高通滤波 · 低功耗防喷麦' },
+        { key: 'off', name: '关闭降噪', tag: '', desc: '原声直通 · 适合播放乐器或安静室内环境' }
+    ];
+
+    modes.forEach((m) => {
+        const isActive = denoiseMode === m.key;
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'denoise-mode-card' + (isActive ? ' active' : '');
+        card.dataset.mode = m.key;
+
+        const info = document.createElement('div');
+        info.className = 'denoise-mode-info';
+        const nm = document.createElement('div');
+        nm.className = 'denoise-mode-name';
+        nm.textContent = m.name;
+        if (m.tag) {
+            const tag = document.createElement('span');
+            tag.className = 'denoise-mode-tag';
+            tag.textContent = m.tag;
+            nm.appendChild(tag);
+        }
+        const desc = document.createElement('div');
+        desc.className = 'denoise-mode-desc';
+        desc.textContent = m.desc;
+        info.appendChild(nm);
+        info.appendChild(desc);
+        card.appendChild(info);
+
+        if (isActive) {
+            const chk = document.createElement('span');
+            chk.className = 'audio-device-check';
+            chk.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="15" height="15" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+            card.appendChild(chk);
+        }
+
+        card.addEventListener('click', (e) => {
+            e.stopPropagation();
+            setDenoiseMode(m.key, denoiseStrength);
+        });
+        list.appendChild(card);
+    });
+    denoisePopoverEl.appendChild(list);
+
+    // AI 深度降噪强度子选项（均衡自然 vs 强力净化）
+    const strengthRow = document.createElement('div');
+    strengthRow.className = 'denoise-strength-row' + (denoiseMode !== 'ai' ? ' hidden' : '');
+    const sLabel = document.createElement('span');
+    sLabel.className = 'denoise-strength-label';
+    sLabel.textContent = 'AI 净化强度';
+    const pills = document.createElement('div');
+    pills.className = 'denoise-strength-pills';
+    [
+        { key: 'balanced', label: '均衡自然' },
+        { key: 'strong', label: '强力净化' }
+    ].forEach((p) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'denoise-strength-btn' + (denoiseStrength === p.key ? ' active' : '');
+        b.dataset.strength = p.key;
+        b.textContent = p.label;
+        b.addEventListener('click', (e) => {
+            e.stopPropagation();
+            setDenoiseMode('ai', p.key);
+        });
+        pills.appendChild(b);
+    });
+    strengthRow.appendChild(sLabel);
+    strengthRow.appendChild(pills);
+    denoisePopoverEl.appendChild(strengthRow);
+
+    // 实时神经 VAD 与降噪衰减遥测条（开麦且处于 AI 模式时显示）
+    const meter = document.createElement('div');
+    meter.className = 'denoise-meter-box' + (denoiseMode !== 'ai' || !audioTrack ? ' hidden' : '');
+    meter.innerHTML = `
+        <div class="denoise-meter-top">
+            <span class="denoise-meter-status">环境监测中...</span>
+            <span class="denoise-meter-db">0.0 dB</span>
+        </div>
+        <div class="denoise-meter-bar"><div class="denoise-meter-fill"></div></div>
+    `;
+    denoisePopoverEl.appendChild(meter);
+    if (denoiseMode === 'ai' && audioTrack) {
+        updateDenoiseMeterLive();
+    }
+}
+
+function openDenoisePopover() {
+    if (denoisePopoverOpen) {
+        closeDenoisePopover();
+        return;
+    }
+    closeUserVolumePopover();
+    closeAudioDevicePopover();
+    if (typeof window.__closeMoreMenu === 'function') window.__closeMoreMenu();
+    document.querySelectorAll('.control-btn-wrapper.active').forEach((w) => w.classList.remove('active'));
+
+    if (!denoisePopoverEl) {
+        denoisePopoverEl = document.createElement('div');
+        denoisePopoverEl.id = 'denoisePopover';
+        denoisePopoverEl.className = 'denoise-popover hidden';
+        denoisePopoverEl.setAttribute('role', 'dialog');
+        denoisePopoverEl.setAttribute('aria-label', 'AI 降噪设置');
+        denoisePopoverEl.addEventListener('click', (e) => e.stopPropagation());
+        denoisePopoverEl.addEventListener('pointerdown', (e) => e.stopPropagation());
+        document.body.appendChild(denoisePopoverEl);
+    }
+
+    denoisePopoverOpen = true;
+    renderDenoisePopoverContent();
+    denoisePopoverEl.classList.remove('hidden');
+    positionDenoisePopover();
+}
+
+document.addEventListener('pointerdown', (e) => {
+    if (!denoisePopoverOpen) return;
+    if (e.target.closest('#denoisePopover') || e.target.closest('#toggleDenoiseBtn')) return;
+    closeDenoisePopover();
+});
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && denoisePopoverOpen) closeDenoisePopover();
+});
 
 // ====== 自定义音频播放器 ======
 

@@ -105,7 +105,7 @@ try {
   await new Promise((r) => setTimeout(r, 420));
 
   const before1 = await measureChatGeometry(page);
-  assert(before1.versionTag === (process.env.MR_EXPECTED_VERSION || 'v3.9.0'), `Version tag is v3.8.1 (got ${before1.versionTag})`);
+  assert(before1.versionTag === (process.env.MR_EXPECTED_VERSION || 'v3.10.0'), `Version tag is v3.8.1 (got ${before1.versionTag})`);
   assert(!before1.viewportMeta.includes('interactive-widget=resizes-content'), `Viewport meta does not force resizes-content (${before1.viewportMeta})`);
   assert(before1.duoScreen === 'duo-inner-portrait' && before1.isSplit && !before1.fullscreen, `Opens cleanly in duo-inner-portrait split mode (${JSON.stringify({ ds: before1.duoScreen, isSplit: before1.isSplit, full: before1.fullscreen })})`);
 

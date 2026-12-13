@@ -140,7 +140,7 @@ try {
     };
   });
 
-  assert(desk.ver === (process.env.MR_EXPECTED_VERSION || 'v3.9.0') && desk.verInSidebar && desk.hasConnStatus && desk.dragHandleGone, `Sidebar footer holds v3.8.1 + connStatus, dead drag handle removed (${JSON.stringify({ ver: desk.ver, verInSidebar: desk.verInSidebar, hasConnStatus: desk.hasConnStatus, dragHandleGone: desk.dragHandleGone })})`);
+  assert(desk.ver === (process.env.MR_EXPECTED_VERSION || 'v3.10.0') && desk.verInSidebar && desk.hasConnStatus && desk.dragHandleGone, `Sidebar footer holds v3.8.1 + connStatus, dead drag handle removed (${JSON.stringify({ ver: desk.ver, verInSidebar: desk.verInSidebar, hasConnStatus: desk.hasConnStatus, dragHandleGone: desk.dragHandleGone })})`);
   assert(desk.vsVisible && desk.cards.length === 3 && desk.cards.some((c) => c.user === 'Alice' && c.speaking), `Voice Stage renders 3 member cards with live speaking highlight (${JSON.stringify(desk.cards)})`);
   assert(!desk.popOpenFromStage && !desk.stagePillExists && desk.popOpenFromLeftSidebar && desk.leftPill === '2.0x', `Per-user volume strictly in left channel sidebar (NOT center Voice Stage) (${JSON.stringify({ popOpenFromStage: desk.popOpenFromStage, stagePillExists: desk.stagePillExists, popOpenFromLeftSidebar: desk.popOpenFromLeftSidebar, leftPill: desk.leftPill })})`);
   assert(desk.voiceHiddenOnShare, `Voice Stage auto-hides when shared screen becomes active`);

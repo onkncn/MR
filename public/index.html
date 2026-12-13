@@ -8,7 +8,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="语音频道">
     <title>语音频道</title>
-    <link rel="stylesheet" href="style.css?v=737e6ec5">
+    <link rel="stylesheet" href="style.css?v=3c1f67aa">
 </head>
 <body>
     <div id="lobby" class="lobby">
@@ -68,7 +68,7 @@
                     <span class="conn-dot"></span>
                     <span id="connStatusText">已连接</span>
                 </span>
-                <span id="appVersionTag" class="sidebar-version-tag">v3.9.0</span>
+                <span id="appVersionTag" class="sidebar-version-tag">v3.10.0</span>
             </div>
         </div>
         
@@ -279,9 +279,13 @@
                             <input type="range" min="0" max="300" value="100" class="volume-slider-hidden" id="micVolume" aria-label="麦克风增益">
                         </div>
                         <div class="volume-caption">麦克风</div>
-                        <button type="button" id="micDeviceTriggerBtn" class="volume-device-btn" title="选择麦克风设备" aria-label="选择麦克风设备">
-                            <span>设备</span>
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" width="11" height="11" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                        <button type="button" id="micDeviceTriggerBtn" class="volume-device-btn" title="切换麦克风设备" aria-label="切换麦克风设备">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14" aria-hidden="true">
+                                <line x1="4" y1="7" x2="20" y2="7"></line>
+                                <circle cx="9" cy="7" r="2.2" fill="currentColor"></circle>
+                                <line x1="4" y1="17" x2="20" y2="17"></line>
+                                <circle cx="15" cy="17" r="2.2" fill="currentColor"></circle>
+                            </svg>
                         </button>
                     </div>
                 </div>
@@ -304,9 +308,13 @@
                             <input type="range" min="0" max="200" value="100" class="volume-slider-hidden" id="speakerVolume" aria-label="扬声器音量">
                         </div>
                         <div class="volume-caption">扬声器</div>
-                        <button type="button" id="speakerDeviceTriggerBtn" class="volume-device-btn" title="选择扬声器设备" aria-label="选择扬声器设备">
-                            <span>设备</span>
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" width="11" height="11" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                        <button type="button" id="speakerDeviceTriggerBtn" class="volume-device-btn" title="切换扬声器设备" aria-label="切换扬声器设备">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14" aria-hidden="true">
+                                <line x1="4" y1="7" x2="20" y2="7"></line>
+                                <circle cx="9" cy="7" r="2.2" fill="currentColor"></circle>
+                                <line x1="4" y1="17" x2="20" y2="17"></line>
+                                <circle cx="15" cy="17" r="2.2" fill="currentColor"></circle>
+                            </svg>
                         </button>
                     </div>
                 </div>
@@ -834,6 +842,6 @@
     </div>
 
     <script src="/socket.io/socket.io.js"></script>
-    <script src="app.js?v=bf5f752b"></script>
+    <script src="app.js?v=c84285cd"></script>
 </body>
 </html>
