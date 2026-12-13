@@ -140,7 +140,7 @@ try {
     };
   });
 
-  assert(desk.ver === (process.env.MR_EXPECTED_VERSION || 'v3.10.0') && desk.verInSidebar && desk.hasConnStatus && desk.dragHandleGone, `Sidebar footer holds v3.8.1 + connStatus, dead drag handle removed (${JSON.stringify({ ver: desk.ver, verInSidebar: desk.verInSidebar, hasConnStatus: desk.hasConnStatus, dragHandleGone: desk.dragHandleGone })})`);
+  assert(desk.ver === (process.env.MR_EXPECTED_VERSION || 'v3.10.1') && desk.verInSidebar && desk.hasConnStatus && desk.dragHandleGone, `Sidebar footer holds v3.8.1 + connStatus, dead drag handle removed (${JSON.stringify({ ver: desk.ver, verInSidebar: desk.verInSidebar, hasConnStatus: desk.hasConnStatus, dragHandleGone: desk.dragHandleGone })})`);
   assert(desk.vsVisible && desk.cards.length === 3 && desk.cards.some((c) => c.user === 'Alice' && c.speaking), `Voice Stage renders 3 member cards with live speaking highlight (${JSON.stringify(desk.cards)})`);
   assert(!desk.popOpenFromStage && !desk.stagePillExists && desk.popOpenFromLeftSidebar && desk.leftPill === '2.0x', `Per-user volume strictly in left channel sidebar (NOT center Voice Stage) (${JSON.stringify({ popOpenFromStage: desk.popOpenFromStage, stagePillExists: desk.stagePillExists, popOpenFromLeftSidebar: desk.popOpenFromLeftSidebar, leftPill: desk.leftPill })})`);
   assert(desk.voiceHiddenOnShare, `Voice Stage auto-hides when shared screen becomes active`);
@@ -175,6 +175,8 @@ try {
       const mobHeaderR = document.querySelector('.mobile-header').getBoundingClientRect();
       const toggleR = document.getElementById('sidebarToggle').getBoundingClientRect();
       const chIconR = document.querySelector('#channelHeader .channel-icon').getBoundingClientRect();
+      const sbCs = getComputedStyle(document.querySelector('.sidebar-left'));
+      const partCs = getComputedStyle(document.querySelector('.channel-participant-item'));
 
       showScreenShare('Alice');
       const ids = ['#screenStopViewBtn', '#screenOrientationBtn', '#screenMinimizeBtn', '#screenPipBtn', '#screenFullscreenBtn'];
@@ -201,11 +203,15 @@ try {
         mobHeaderH: Math.round(mobHeaderR.height),
         toggleRight: Math.round(toggleR.right),
         chIconLeft: Math.round(chIconR.left),
+        sbBg: sbCs.backgroundColor,
+        sbBorderTopW: sbCs.borderTopWidth,
+        partBg: partCs.backgroundColor,
       };
     });
     assert(res.minHidden && res.overlaps.length === 0 && res.visBtns.length === 4, `${vp.name}: 4 screen buttons (stop/ori/pip/full) have ZERO overlap & legacy minimize hidden (${JSON.stringify({ overlaps: res.overlaps, btns: res.visBtns.map((b) => b.s) })})`);
     if (vp.checkSingleTop) {
       assert(res.mobHeaderH <= 14 && res.headerTop <= 16 && res.chIconLeft >= res.toggleRight, `${vp.name}: Single-row top bar collapsed cleanly without overlapping #sidebarToggle (${JSON.stringify({ mobHeaderH: res.mobHeaderH, headerTop: res.headerTop, toggleRight: res.toggleRight, chIconLeft: res.chIconLeft })})`);
+      assert(res.sbBg === 'rgba(34, 35, 38, 0.86)' && res.sbBorderTopW === '0px' && res.partBg === 'rgba(0, 0, 0, 0)', `${vp.name}: Left sidebar & participant rows match Neutral Graphite frosted palette (${JSON.stringify({ sbBg: res.sbBg, sbBorderTopW: res.sbBorderTopW, partBg: res.partBg })})`);
     }
   }
 

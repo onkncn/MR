@@ -512,34 +512,40 @@ body {
     border-radius: 50%;
 }
 
-/* 移动端频道内参与者 - 改为紧凑横向布局 */
+/* 移动端频道内参与者 - 与桌面/横屏统一中性灰毛玻璃纵向行风格 */
 @media (max-width: 768px) {
     .channel-participants {
         display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
-        padding: 8px 0;
+        flex-direction: column;
+        gap: 2px;
+        padding: 4px 0;
     }
     
     .channel-participant-item {
         display: flex;
         align-items: center;
-        gap: 6px;
-        padding: 6px 10px;
-        background: #2f3136;
-        border-radius: 16px;
-        font-size: 12px;
+        gap: 8px;
+        padding: 6px 8px 6px 10px;
+        background: transparent;
+        border-radius: 8px;
+        font-size: 13px;
+    }
+    
+    .channel-participant-item:hover,
+    .channel-participant-item:active {
+        background: rgba(255, 255, 255, 0.06);
     }
     
     .channel-participant-avatar {
-        width: 24px;
-        height: 24px;
-        font-size: 11px;
+        width: 28px;
+        height: 28px;
+        font-size: 12px;
     }
     
     .channel-participant-name {
-        font-size: 12px;
-        max-width: 60px;
+        font-size: 13px;
+        flex: 1 1 auto;
+        min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -578,7 +584,7 @@ body {
     width: 14px;
     height: 14px;
     background: #3ba55c;
-    border: 3px solid #292b2f;
+    border: 3px solid rgba(34, 35, 38, 0.92);
     border-radius: 50%;
 }
 
@@ -3206,14 +3212,14 @@ body {
     .sidebar-left {
         position: fixed;
         left: 0;
-        top: 60px;
+        top: 0;
         bottom: 0;
         width: 240px;
         transform: translateX(-100%);
         z-index: 200;
-        background: #202225;
-        box-shadow: 4px 0 20px rgba(0,0,0,0.4);
-        border-top: 1px solid #292b2f;
+        background: rgba(34, 35, 38, 0.86);
+        box-shadow: 4px 0 24px rgba(0, 0, 0, 0.48);
+        border-top: none;
     }
     
     .sidebar-left.closed {
@@ -4878,7 +4884,7 @@ body {
 }
 
 .sidebar-overlay {
-    background: rgba(8, 10, 14, 0.58);
+    background: rgba(18, 19, 22, 0.56);
     backdrop-filter: blur(6px);
     -webkit-backdrop-filter: blur(6px);
 }
@@ -5154,10 +5160,17 @@ body {
     background: rgba(74, 222, 128, 0.28);
 }
 
-/* 移动端抽屉与 bottom-sheet 同样保持通透中性灰毛玻璃 */
+/* 移动端抽屉与 bottom-sheet 同样保持通透中性灰毛玻璃（竖屏与横屏完全一致） */
 @media (max-width: 768px) {
     .current-channel {
         background: transparent;
+    }
+    .sidebar-left {
+        background: rgba(34, 35, 38, 0.86);
+        backdrop-filter: var(--g-blur-card);
+        -webkit-backdrop-filter: var(--g-blur-card);
+        border-top: none;
+        border-right: 1px solid var(--g-line-strong);
     }
     .chat-panel {
         background: rgba(34, 35, 38, 0.86);
