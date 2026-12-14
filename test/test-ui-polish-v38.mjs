@@ -140,7 +140,7 @@ try {
     };
   });
 
-  assert(desk.ver === (process.env.MR_EXPECTED_VERSION || 'v3.11.0') && desk.verInSidebar && desk.hasConnStatus && desk.dragHandleGone, `Sidebar footer holds v3.8.1 + connStatus, dead drag handle removed (${JSON.stringify({ ver: desk.ver, verInSidebar: desk.verInSidebar, hasConnStatus: desk.hasConnStatus, dragHandleGone: desk.dragHandleGone })})`);
+  assert(desk.ver === (process.env.MR_EXPECTED_VERSION || 'v3.11.1') && desk.verInSidebar && desk.hasConnStatus && desk.dragHandleGone, `Sidebar footer holds v3.11.1 + connStatus, dead drag handle removed (${JSON.stringify({ ver: desk.ver, verInSidebar: desk.verInSidebar, hasConnStatus: desk.hasConnStatus, dragHandleGone: desk.dragHandleGone })})`);
   assert(desk.vsVisible && desk.cards.length === 3 && desk.cards.some((c) => c.user === 'Alice' && c.speaking), `Voice Stage renders 3 member cards with live speaking highlight (${JSON.stringify(desk.cards)})`);
   assert(!desk.popOpenFromStage && !desk.stagePillExists && desk.popOpenFromLeftSidebar && desk.leftPill === '2.0x', `Per-user volume strictly in left channel sidebar (NOT center Voice Stage) (${JSON.stringify({ popOpenFromStage: desk.popOpenFromStage, stagePillExists: desk.stagePillExists, popOpenFromLeftSidebar: desk.popOpenFromLeftSidebar, leftPill: desk.leftPill })})`);
   assert(desk.voiceHiddenOnShare, `Voice Stage auto-hides when shared screen becomes active`);
@@ -149,18 +149,20 @@ try {
   assert(desk.leaveHeaderW === 0 && desk.leaveCtrlW > 0 && !desk.moreTargets.includes('pullUserBtn') && !desk.moreTargets.includes('leaveChannelBtn'), `Duplicate leave/pull buttons converged cleanly (${JSON.stringify({ leaveHeaderW: desk.leaveHeaderW, leaveCtrlW: desk.leaveCtrlW, moreTargets: desk.moreTargets })})`);
   assert(!desk.nativeAlertCalled && desk.toastText === '测试毛玻璃提示' && desk.confirmVisible && desk.confirmResult === true, `Frosted toast & confirm modal replace native alert/confirm cleanly (${JSON.stringify({ nativeAlertCalled: desk.nativeAlertCalled, toastText: desk.toastText, confirmVisible: desk.confirmVisible, confirmResult: desk.confirmResult })})`);
 
-  // 2. Mobile / Duo Postures: Zero Screen Overlay Button Overlap + iPhone Portrait Single-Row Header
-  console.log('\n▶ 2. Mobile & iPhone Duo: Zero Screen Button Overlap & Single-Row iPhone Portrait Top Bar');
+  // 2. Mobile / Duo Postures: Zero Screen Overlay Button Overlap + iPhone Portrait Single-Row Header + v3.11.1 Voice Stage Tap Tests
+  console.log('\n▶ 2. Mobile & iPhone Duo: Voice Stage Tapability, Screen Button Overlap & Single-Row Portrait Top Bar');
   const mobileVps = [
     { name: 'iPhone Portrait 390×844', w: 390, h: 844, land: false, checkSingleTop: true },
     { name: 'Duo Inner Portrait 669×867', w: 669, h: 867, land: false, checkSingleTop: true },
+    { name: 'Duo Outer Landscape 594×368', w: 594, h: 368, land: true, checkSingleTop: false },
     { name: 'Duo Inner Landscape 867×669', w: 867, h: 669, land: true, checkSingleTop: false },
   ];
 
   for (const vp of mobileVps) {
+    await page.setUserAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1');
     await page.setViewport({ width: vp.w, height: vp.h, isMobile: true, hasTouch: true, isLandscape: vp.land });
     await page.goto(URL, { waitUntil: 'networkidle2', timeout: 15000 });
-    const res = await page.evaluate(() => {
+    const stageProbe = await page.evaluate(() => {
       document.getElementById('lobby').classList.add('hidden');
       const room = document.getElementById('room');
       room.classList.remove('hidden', 'no-channel');
@@ -168,6 +170,71 @@ try {
       currentChannel = { id: 'm1', name: '测试长频道名', owner: 'MeUser', users: ['MeUser', 'Alice'] };
       channelList.splice(0, channelList.length, currentChannel);
       participants.clear();
+      participants.set('Alice', { ip: '10.0.0.2', screenSharing: false });
+      globalOnlineUsers.clear();
+      globalOnlineUsers.set('MeUser', { ip: '10.0.0.1' });
+      globalOnlineUsers.set('Alice', { ip: '10.0.0.2' });
+      globalOnlineUsers.set('Charlie', { ip: '10.0.0.3' });
+      updateParticipantsDisplay();
+
+      const ctrlR = document.querySelector('.main-controls').getBoundingClientRect();
+      function probeBtn(id) {
+        const el = document.getElementById(id);
+        const r = el.getBoundingClientRect();
+        const cx = r.left + r.width / 2;
+        const cy = r.top + r.height / 2;
+        const hit = document.elementFromPoint(cx, cy);
+        return {
+          cx, cy,
+          top: Math.round(r.top),
+          bottom: Math.round(r.bottom),
+          w: Math.round(r.width),
+          h: Math.round(r.height),
+          pe: getComputedStyle(el).pointerEvents,
+          isDirect: Boolean(hit && (hit === el || el.contains(hit))),
+          clearOfControls: r.bottom <= ctrlR.top + 1,
+        };
+      }
+      return {
+        share: probeBtn('voiceStageShareBtn'),
+        pull: probeBtn('voiceStagePullBtn'),
+      };
+    });
+
+    // Real touch tap on #voiceStagePullBtn -> opens #pullUserModal
+    await page.touchscreen.tap(stageProbe.pull.cx, stageProbe.pull.cy);
+    await new Promise((r) => setTimeout(r, 80));
+    const pullOpened = await page.evaluate(() => {
+      const m = document.getElementById('pullUserModal');
+      const opened = Boolean(m && !m.classList.contains('hidden'));
+      if (m) m.classList.add('hidden');
+      return opened;
+    });
+
+    // Real touch tap on #voiceStageShareBtn with iOS missing getDisplayMedia -> triggers visible toast
+    await page.evaluate(() => {
+      try {
+        Object.defineProperty(navigator, 'mediaDevices', {
+          value: { getUserMedia: navigator.mediaDevices?.getUserMedia?.bind(navigator.mediaDevices) },
+          configurable: true,
+        });
+      } catch (e) {}
+      const oldToast = document.getElementById('__chatToast');
+      if (oldToast) oldToast.remove();
+    });
+    await page.touchscreen.tap(stageProbe.share.cx, stageProbe.share.cy);
+    await new Promise((r) => setTimeout(r, 80));
+    const shareToast = await page.evaluate(() => document.getElementById('__chatToast')?.textContent || '');
+
+    assert(
+      stageProbe.share.isDirect && stageProbe.pull.isDirect &&
+      stageProbe.share.pe === 'auto' && stageProbe.pull.pe === 'auto' &&
+      stageProbe.share.clearOfControls && stageProbe.pull.clearOfControls &&
+      pullOpened && /不支持.*屏幕共享/.test(shareToast),
+      `${vp.name}: Voice Stage #voiceStagePullBtn & #voiceStageShareBtn directly clickable & responsive on real iOS tap (${JSON.stringify({ share: stageProbe.share, pull: stageProbe.pull, pullOpened, shareToast })})`
+    );
+
+    const res = await page.evaluate(() => {
       participants.set('Alice', { ip: '10.0.0.2', screenSharing: true });
       updateParticipantsDisplay();
 
@@ -211,7 +278,7 @@ try {
         partBg: partCs.backgroundColor,
       };
     });
-    assert(res.minHidden && res.overlaps.length === 0 && res.visBtns.length === 4, `${vp.name}: 4 screen buttons (stop/ori/pip/full) have ZERO overlap & legacy minimize hidden (${JSON.stringify({ overlaps: res.overlaps, btns: res.visBtns.map((b) => b.s) })})`);
+    assert(res.minHidden && res.overlaps.length === 0 && res.visBtns.length === 3, `${vp.name}: iOS 3 screen buttons (stop/pip/full, ori hidden on iOS) have ZERO overlap & legacy minimize hidden (${JSON.stringify({ overlaps: res.overlaps, btns: res.visBtns.map((b) => b.s) })})`);
     assert(res.sbBg === 'rgba(34, 35, 38, 0.86)' && res.sbBorderTopW === '0px' && res.partWrapBgImg === 'none' && res.partWrapDir === 'column' && res.partBg === 'rgba(0, 0, 0, 0)', `${vp.name}: Left sidebar & channel participants match Neutral Graphite frosted vertical style (${JSON.stringify({ sbBg: res.sbBg, sbBorderTopW: res.sbBorderTopW, partWrapBgImg: res.partWrapBgImg, partWrapDir: res.partWrapDir, partBg: res.partBg })})`);
     if (vp.checkSingleTop) {
       assert(res.mobHeaderH <= 14 && res.headerTop <= 16 && res.chIconLeft >= res.toggleRight, `${vp.name}: Single-row top bar collapsed cleanly without overlapping #sidebarToggle (${JSON.stringify({ mobHeaderH: res.mobHeaderH, headerTop: res.headerTop, toggleRight: res.toggleRight, chIconLeft: res.chIconLeft })})`);

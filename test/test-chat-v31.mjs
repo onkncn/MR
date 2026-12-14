@@ -53,7 +53,7 @@ try {
 
   // 1. Version tag check
   const ver = await page.$eval('#appVersionTag', (e) => e.textContent.trim());
-  assert(ver === (process.env.MR_EXPECTED_VERSION || 'v3.11.0'), `Version badge is v3.8.1 (got ${ver})`);
+  assert(ver === (process.env.MR_EXPECTED_VERSION || 'v3.11.1'), `Version badge is v3.8.1 (got ${ver})`);
 
   // 2. History mention must NOT trigger badge or toast
   console.log('▶ 1. History mention isolation + Normal/Mention layered unread badge');

@@ -69,7 +69,7 @@ try {
     hasA: !!document.querySelector('#idleOnlineList [data-call-target="CallPeerA"]'),
     sidebarCallBtn: !!document.querySelector('#onlineUsersList .online-user-call-btn'),
   }));
-  assert(idleA.ver === (process.env.MR_EXPECTED_VERSION || 'v3.11.0'), `Version badge is v3.8.1 (got ${idleA.ver})`);
+  assert(idleA.ver === (process.env.MR_EXPECTED_VERSION || 'v3.11.1'), `Version badge is v3.8.1 (got ${idleA.ver})`);
   assert(idleA.visible && idleA.hasB, `User A (Duo Portrait) sees idle User B call button (${JSON.stringify(idleA)})`);
   assert(idleB.visible && idleB.hasA && idleB.sidebarCallBtn, `User B (Desktop) sees idle User A in both card & sidebar (${JSON.stringify(idleB)})`);
 

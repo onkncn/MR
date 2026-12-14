@@ -5934,15 +5934,14 @@ const voiceStageSubtitleEl = document.getElementById('voiceStageSubtitle');
 const voiceStageShareBtn = document.getElementById('voiceStageShareBtn');
 const voiceStagePullBtn = document.getElementById('voiceStagePullBtn');
 
+// v3.11.1: 使用 bindInstantTap 免疫 iOS 轻点吞 click，并直调 toggleScreenShare() 保留用户手势令牌
 if (voiceStageShareBtn) {
-    voiceStageShareBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (toggleScreenShareBtn) toggleScreenShareBtn.click();
+    bindInstantTap(voiceStageShareBtn, () => {
+        toggleScreenShare();
     });
 }
 if (voiceStagePullBtn) {
-    voiceStagePullBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
+    bindInstantTap(voiceStagePullBtn, () => {
         openPullUserModal();
     });
 }
@@ -8144,7 +8143,7 @@ async function startScreenShare() {
         // 对齐测试环境(v2.69)：零弹窗直接进系统选择器
         // （移除原 iOS 提示/确认 ×3 与 M18 共享范围 confirm 弹窗链）
         if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
-            showAlert('此浏览器不支持屏幕共享');
+            showAlert(iOS ? '当前 iOS 浏览器暂不支持发起屏幕共享，可观看他人共享画面' : '此浏览器不支持屏幕共享');
             return;
         }
 
