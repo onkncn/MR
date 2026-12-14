@@ -112,7 +112,7 @@ try {
   });
   assert(metaAndCss.cap === 'yes', 'apple-mobile-web-app-capable=yes');
   assert(metaAndCss.sb === 'black-translucent', 'apple-mobile-web-app-status-bar-style=black-translucent');
-  assert(metaAndCss.ver === (process.env.MR_EXPECTED_VERSION || 'v3.10.1'), `version tag is v3.8.1 (got ${metaAndCss.ver})`);
+  assert(metaAndCss.ver === (process.env.MR_EXPECTED_VERSION || 'v3.10.2'), `version tag is v3.8.1 (got ${metaAndCss.ver})`);
   assert(metaAndCss.hasHorizSeg, 'CSS has @media (horizontal-viewport-segments: 2)');
   assert(metaAndCss.hasVertSeg, 'CSS has @media (vertical-viewport-segments: 2)');
 

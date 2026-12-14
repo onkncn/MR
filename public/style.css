@@ -4053,14 +4053,15 @@ body {
         pointer-events: none;
         visibility: hidden;
         z-index: 410;
-        background: #202225;
-        box-shadow: 4px 0 20px rgba(0,0,0,0.5);
+        background: rgba(34, 35, 38, 0.86);
+        box-shadow: 4px 0 24px rgba(0, 0, 0, 0.48);
         transition: transform 0.3s ease, visibility 0.3s ease;
         overflow-y: auto;
     }
     
     .sidebar-left.open {
         transform: translateX(0);
+        padding-top: 0;
         pointer-events: auto;
         visibility: visible;
     }
@@ -4238,25 +4239,22 @@ body {
         pointer-events: none;
     }
     
+    /* v3.10.2: 横屏左侧频道栏成员列表与桌面/竖屏保持一致（透明纵向行，移除旧版黑底渐变） */
     .channel-participants {
         display: flex;
+        flex-direction: column;
         flex-wrap: nowrap;
-        overflow-x: auto;
-        -webkit-overflow-scrolling: touch;
-        padding: 8px 12px;
-        gap: 8px;
-        background: linear-gradient(transparent, rgba(0,0,0,0.75));
+        padding: 4px 0;
+        gap: 2px;
+        background: transparent;
+        background-image: none;
         border-radius: 0;
         pointer-events: auto;
-        scrollbar-width: none;
-    }
-    
-    .channel-participants::-webkit-scrollbar {
-        display: none;
     }
     
     .channel-participant-item {
         flex-shrink: 0;
+        background: transparent;
     }
     
     /* 屏幕共享区域：横屏全屏铺满（脱离底部悬浮条，相对视口 fixed） */

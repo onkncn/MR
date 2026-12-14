@@ -99,7 +99,7 @@ try {
     };
     return { ver, rects: { pip: r(pipBtn), full: r(fullBtn), ori: r(oriBtn), stop: r(stopBtn) }, entered, exited };
   });
-  assert(deskRes.ver === (process.env.MR_EXPECTED_VERSION || 'v3.10.1'), `Version badge is v3.8.1 (got ${deskRes.ver})`);
+  assert(deskRes.ver === (process.env.MR_EXPECTED_VERSION || 'v3.10.2'), `Version badge is v3.8.1 (got ${deskRes.ver})`);
   assert(deskRes.rects.pip.w >= 40 && !overlaps(deskRes.rects.pip, deskRes.rects.full) && !overlaps(deskRes.rects.pip, deskRes.rects.ori) && !overlaps(deskRes.rects.ori, deskRes.rects.stop), `Desktop PiP button non-overlapping (${JSON.stringify(deskRes.rects)})`);
   assert(deskRes.entered.reqCalls === 1 && deskRes.entered.active && deskRes.entered.placeholderVisible, `Desktop enters native PiP & shows placeholder (${JSON.stringify(deskRes.entered)})`);
   assert(deskRes.exited.exitCalls === 1 && !deskRes.exited.active && deskRes.exited.placeholderHidden, `Desktop restore button exits native PiP cleanly (${JSON.stringify(deskRes.exited)})`);
