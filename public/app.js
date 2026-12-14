@@ -220,15 +220,176 @@ async function ensureMicProcessingChain(micStream) {
     }
     micLimiterNode.connect(micGainNode);
 
+    audioContext.onstatechange = () => {
+        // v3.11.0: 移动端/触控 PWA 切后台时若系统挂起 AudioContext，自动切换回原生麦克风轨保活，防止对方听不到声音
+        if (isMobileOrTouchDevice() && audioTrack && audioTrack.readyState === 'live' && audioEnabled) {
+            if (document.hidden && audioContext && audioContext.state !== 'running' && !bgMicBypassedToNative) {
+                bgMicBypassedToNative = true;
+                replaceAudioTrackAcrossPeers(audioTrack);
+                console.log('[BG] 后台 AudioContext 挂起，已无缝切换原生麦克风轨保活');
+            } else if (!document.hidden && audioContext && audioContext.state === 'running' && bgMicBypassedToNative && audioMixDest) {
+                const processedTrack = audioMixDest.stream.getAudioTracks()[0];
+                if (processedTrack && processedTrack.readyState === 'live') {
+                    bgMicBypassedToNative = false;
+                    replaceAudioTrackAcrossPeers(processedTrack);
+                    console.log('[BG] 回到前台，已恢复 RNNoise AI 降噪音轨');
+                }
+            }
+        }
+    };
     return audioMixDest.stream.getAudioTracks()[0] || null;
 }
 
-// 页面切回前台时顺便唤醒本地降噪 AudioContext（兼容 iOS Safari）
-document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && audioContext && audioContext.state === 'suspended' && audioEnabled) {
-        audioContext.resume().catch(() => {});
+// ====== v3.11.0: PWA 后台语音与共享画面保活（静音保活轨 + MediaSession + WakeLock + 后台原声无缝接管） ======
+function isMobileOrTouchDevice() {
+    if (isMobileDevice()) return true;
+    try {
+        if (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 1) return true;
+        if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return true;
+    } catch (_) {}
+    return false;
+}
+let bgKeepAliveAudioEl = null;
+let bgKeepAliveActive = false;
+let bgMicBypassedToNative = false;
+let screenWakeLockSentinel = null;
+let silentWavDataUrlCache = null;
+
+function getSilentWavDataUrl() {
+    if (silentWavDataUrlCache) return silentWavDataUrlCache;
+    // 生成极轻量的 0.5 秒 8kHz 8-bit 单声道静音 WAV（约 4KB PCM），向 iOS/Android 声明活跃媒体通话会话
+    const sampleRate = 8000;
+    const numSamples = 4000;
+    const buf = new ArrayBuffer(44 + numSamples);
+    const view = new DataView(buf);
+    const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + numSamples, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true); // PCM
+    view.setUint16(22, 1, true); // mono
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate, true);
+    view.setUint16(32, 1, true);
+    view.setUint16(34, 8, true); // 8-bit unsigned
+    writeStr(36, 'data');
+    view.setUint32(40, numSamples, true);
+    new Uint8Array(buf, 44).fill(128); // 8-bit PCM silence = 128
+    let bin = '';
+    const bytes = new Uint8Array(buf);
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    silentWavDataUrlCache = 'data:audio/wav;base64,' + btoa(bin);
+    return silentWavDataUrlCache;
+}
+
+function updateBackgroundMediaSession(channelName) {
+    if (!('mediaSession' in navigator)) return;
+    try {
+        if (!channelName) {
+            navigator.mediaSession.playbackState = 'none';
+            navigator.mediaSession.metadata = null;
+            return;
+        }
+        if (typeof MediaMetadata === 'function') {
+            navigator.mediaSession.metadata = new MediaMetadata({
+                title: String(channelName),
+                artist: audioEnabled ? '语音通话中（麦克风已开）' : '语音通话中（收听模式）',
+                album: '语音频道',
+                artwork: [
+                    { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+                    { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' }
+                ]
+            });
+        }
+        navigator.mediaSession.playbackState = 'playing';
+        const safeSet = (action, fn) => { try { navigator.mediaSession.setActionHandler(action, fn); } catch (_) {} };
+        safeSet('play', () => {
+            if (bgKeepAliveAudioEl && bgKeepAliveAudioEl.paused) bgKeepAliveAudioEl.play().catch(() => {});
+            resumeRemotePlaybackContext();
+            if (audioContext && audioContext.state === 'suspended') audioContext.resume().catch(() => {});
+        });
+        safeSet('pause', () => {
+            // 锁屏点暂停不中断语音保活，改为保持播放态并同步提示
+            if (bgKeepAliveAudioEl && bgKeepAliveActive) bgKeepAliveAudioEl.play().catch(() => {});
+        });
+        safeSet('stop', () => {
+            if (currentChannel) leaveChannel({ notify: true });
+        });
+        safeSet('togglemicrophone', () => {
+            if (currentChannel) toggleAudio();
+        });
+    } catch (e) {
+        console.warn('[BG] MediaSession 注册失败:', e && e.message ? e.message : e);
     }
+}
+
+async function requestScreenWakeLock() {
+    if (!currentChannel || document.hidden) return;
+    if (!('wakeLock' in navigator) || typeof navigator.wakeLock.request !== 'function') return;
+    if (screenWakeLockSentinel) return;
+    try {
+        screenWakeLockSentinel = await navigator.wakeLock.request('screen');
+        screenWakeLockSentinel.addEventListener('release', () => {
+            screenWakeLockSentinel = null;
+        });
+    } catch (_) {}
+}
+
+function releaseScreenWakeLock() {
+    if (screenWakeLockSentinel) {
+        try { screenWakeLockSentinel.release(); } catch (_) {}
+        screenWakeLockSentinel = null;
+    }
+}
+
+function startBackgroundKeepAlive(channelName) {
+    bgKeepAliveActive = true;
+    try {
+        if (!bgKeepAliveAudioEl) {
+            bgKeepAliveAudioEl = document.createElement('audio');
+            bgKeepAliveAudioEl.id = 'bgAudioKeepAlive';
+            bgKeepAliveAudioEl.loop = true;
+            bgKeepAliveAudioEl.muted = false;
+            bgKeepAliveAudioEl.volume = 0.01;
+            bgKeepAliveAudioEl.setAttribute('playsinline', '');
+            bgKeepAliveAudioEl.setAttribute('webkit-playsinline', '');
+            bgKeepAliveAudioEl.style.display = 'none';
+            bgKeepAliveAudioEl.src = getSilentWavDataUrl();
+            document.body.appendChild(bgKeepAliveAudioEl);
+        }
+        if (bgKeepAliveAudioEl.paused) {
+            bgKeepAliveAudioEl.play().catch(() => {});
+        }
+    } catch (_) {}
+    updateBackgroundMediaSession(channelName || (currentChannel && currentChannel.name) || '语音频道');
+    requestScreenWakeLock();
+}
+
+function stopBackgroundKeepAlive() {
+    bgKeepAliveActive = false;
+    bgMicBypassedToNative = false;
+    if (bgKeepAliveAudioEl) {
+        try { bgKeepAliveAudioEl.pause(); } catch (_) {}
+    }
+    updateBackgroundMediaSession(null);
+    releaseScreenWakeLock();
+}
+
+// 在频道内的任意交互顺带解锁静音保活音轨（兼容 iOS 自动播放策略）
+['pointerdown', 'touchend', 'click'].forEach((evName) => {
+    document.addEventListener(evName, () => {
+        if (bgKeepAliveActive && bgKeepAliveAudioEl && bgKeepAliveAudioEl.paused) {
+            bgKeepAliveAudioEl.play().catch(() => {});
+        }
+    }, { passive: true });
 });
+
+// 注册 Service Worker（仅 HTTPS，完整支持 PWA 离线壳与推送）
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+}
 const remoteAudioElements = new Set(); // 追踪远程音频元素
 const remoteAudioByUser = new Map(); // BUGFIX: M11 按用户名索引 Audio 元素
 // v3.7.0: 统一 Web Audio 远端播放总线（修复扬声器滑块未命中脱离 DOM 的 Audio + 突破 iOS audio.volume 只读与 100% 上限）
@@ -339,8 +500,10 @@ function detachRemoteUserAudioGraph(remoteUserName) {
 }
 
 function syncAllRemoteAudioOutput() {
-    const ctxRunning = Boolean(remotePlaybackCtx && remotePlaybackCtx.state === 'running');
-    const masterGain = videoEnabled ? Math.max(0, speakerVolume) : 0;
+    // v3.11.0: 移动端/触控 PWA（含 Duo 桌面版 UA）切入后台时强制由原生 <audio> 接管远端出声（防 iOS 冻结 AudioContext 断音）
+    const forceNativeBgAudio = Boolean(isMobileOrTouchDevice() && document.hidden);
+    const ctxRunning = Boolean(!forceNativeBgAudio && remotePlaybackCtx && remotePlaybackCtx.state === 'running');
+    const masterGain = (videoEnabled && !forceNativeBgAudio) ? Math.max(0, speakerVolume) : 0;
 
     if (masterSpeakerGainNode) {
         masterSpeakerGainNode.gain.value = masterGain;
@@ -1667,24 +1830,59 @@ window.addEventListener('beforeunload', () => {
     }
 });
 
-// BUGFIX: M9 移动端切换后台后恢复语音
-// 移动浏览器（尤其 iOS Safari）在页面进入后台时会暂停 AudioContext 和降低 WebRTC 优先级
-// 页面恢复可见时需要主动恢复
+// BUGFIX: M9 + v3.11.0 移动端 PWA 前后台切换保活与自动恢复
 document.addEventListener('visibilitychange', async () => {
-    if (document.visibilityState !== 'visible') return;
     if (!currentChannel) return; // 未在频道中，无需处理
 
-    console.log('[M9] 页面恢复可见，检查音频和连接状态');
+    // 切入后台：立即触发移动端原声保活接管，防止 iOS 冻结 Web Audio 导致语音中断
+    if (document.visibilityState === 'hidden') {
+        console.log('[BG] 页面切入后台，启用原生音频保活接管');
+        syncAllRemoteAudioOutput();
+        if (bgKeepAliveActive && bgKeepAliveAudioEl && bgKeepAliveAudioEl.paused) {
+            bgKeepAliveAudioEl.play().catch(() => {});
+        }
+        if (isMobileOrTouchDevice() && audioEnabled && audioTrack && audioTrack.readyState === 'live' && rnnoiseWorkletNode && !bgMicBypassedToNative) {
+            // 移动端/Duo 进入后台时主动切原生 WebRTC 麦克风轨（由 iOS AVAudioSession 原生保活，锁屏不中断）
+            bgMicBypassedToNative = true;
+            replaceAudioTrackAcrossPeers(audioTrack);
+        }
+        return;
+    }
 
-    // 1. 恢复 AudioContext（iOS Safari 后台会暂停）
-    if (audioContext && audioContext.state === 'suspended') {
+    if (document.visibilityState !== 'visible') return;
+    console.log('[M9] 页面恢复可见，恢复音频、共享画面与连接状态');
+
+    // 1. 恢复本地 AudioContext 与远端播放 AudioContext
+    if (audioContext && audioContext.state !== 'running') {
         try {
             await audioContext.resume();
-            console.log('[M9] AudioContext 已恢复');
+            console.log('[M9] 本地 AudioContext 已恢复');
         } catch (e) {
-            console.warn('[M9] AudioContext 恢复失败:', e.message || e);
+            console.warn('[M9] 本地 AudioContext 恢复失败:', e.message || e);
         }
     }
+    if (remotePlaybackCtx && remotePlaybackCtx.state !== 'running') {
+        try {
+            await remotePlaybackCtx.resume();
+            console.log('[M9] 远端播放 AudioContext 已恢复');
+        } catch (e) {}
+    }
+
+    // 1.5 若切后台时麦克风临时降级为原生轨，回到前台自动切回 RNNoise AI 降噪轨
+    if (bgMicBypassedToNative && audioContext && audioContext.state === 'running' && audioMixDest) {
+        const processedTrack = audioMixDest.stream.getAudioTracks()[0];
+        if (processedTrack && processedTrack.readyState === 'live') {
+            bgMicBypassedToNative = false;
+            replaceAudioTrackAcrossPeers(processedTrack);
+        }
+    }
+
+    // 1.6 同步恢复远端混音总线、共享屏幕视频续播与屏幕常亮锁
+    syncAllRemoteAudioOutput();
+    if (typeof remoteScreenVideo !== 'undefined' && remoteScreenVideo && remoteScreenVideo.srcObject && remoteScreenVideo.paused) {
+        remoteScreenVideo.play().catch(() => {});
+    }
+    requestScreenWakeLock();
 
     // 2. 检查本地音轨状态
     if (audioEnabled && audioTrack) {
@@ -6742,6 +6940,8 @@ async function joinChannel(channel, opts = {}) {
         socket.emit('join-channel', { channelId: channel.id, password: password });
         updateAudioButtons();
         updateParticipantsDisplay();
+        // v3.11.0: 加入频道即启动 PWA 后台语音保活（静音保活轨 + MediaSession + WakeLock）
+        startBackgroundKeepAlive(channel.name);
         // M43: 加入频道后显示输入框工具栏（v2.38）
         chatToolbar.classList.remove('hidden');
         
@@ -6760,6 +6960,8 @@ async function joinChannel(channel, opts = {}) {
 
 // BUGFIX: C3 提取公共媒体清理函数，供 leaveChannel、kicked、channel-removed 复用
 function cleanupAllMedia() {
+    // v3.11.0: 离房立即停止 PWA 后台保活与 WakeLock，不额外耗电
+    stopBackgroundKeepAlive();
     // 停止本地流
     if (localStream) {
         localStream.getTracks().forEach(track => track.stop());
@@ -7006,6 +7208,7 @@ async function toggleAudio() {
     }
     
     updateAudioButtons();
+    if (currentChannel) updateBackgroundMediaSession(currentChannel.name);
     updateParticipantsDisplay();
     socket.emit('audio-status', { user: userName, enabled: audioEnabled });
     saveState('audioEnabled', audioEnabled);

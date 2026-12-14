@@ -40,7 +40,10 @@ const server = https.createServer(options, app);
 const io = new Server(server, {
   cors: config.cors,
   // SO4: 50MB 传输上限（保留余量给图片/短视频与 WebRTC SDP）
-  maxHttpBufferSize: 50 * 1024 * 1024
+  maxHttpBufferSize: 50 * 1024 * 1024,
+  // v3.11.0: 放宽移动端 PWA 切后台时的心跳容忍窗口（防系统节流定时器误判掉线）
+  pingInterval: 25000,
+  pingTimeout: 60000
 });
 
 // 统一使用 config.cors（而非无限制 app.use(cors())）

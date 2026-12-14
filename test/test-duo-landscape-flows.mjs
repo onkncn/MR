@@ -97,7 +97,7 @@ try {
       if (!currentChannel) {
         currentChannel = { id: 'mock-ch', name: '测试频道', owner: userName || 'Tester', users: [userName || 'Tester'] };
       }
-      document.getElementById('room').classList.remove('no-channel');
+      updateParticipantsDisplay();
       if (typeof closeSidebar === 'function') closeSidebar();
     });
   }

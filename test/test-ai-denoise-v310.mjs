@@ -6,7 +6,7 @@ const require = createRequire(import.meta.url);
 const puppeteer = require('puppeteer-core');
 
 const URL = (process.env.MR_URL || 'https://localhost:6800/').replace(/\/?$/, '/');
-const EXPECTED_VER = process.env.MR_EXPECTED_VERSION || 'v3.10.2';
+const EXPECTED_VER = process.env.MR_EXPECTED_VERSION || 'v3.11.0';
 const bin = ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable'].find((p) => fs.existsSync(p));
 if (!bin) throw new Error('No chromium binary');
 

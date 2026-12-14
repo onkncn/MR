@@ -13,6 +13,7 @@ const targetUrl = (process.env.MR_URL || 'https://localhost:6800').replace(/\/+$
 const suites = [
   { file: 'test-backend-hardening.mjs', label: '后端安全/防崩/状态机加固 (v3.8.2)' },
   { file: 'push-api.js', label: 'Web Push 订阅端点与落盘校验' },
+  { file: 'test-pwa-background-v311.mjs', label: 'PWA 后台语音保活/原生接管/MediaSession/WakeLock (v3.11.0)' },
   { file: 'test-ai-denoise-v310.mjs', label: 'RNNoise 神经网络 AI 降噪引擎与三档无感切换 (v3.10.0)' },
   { file: 'test-audio-devices-v39.mjs', label: '麦克风与扬声器设备选择/热切换/热插拔 (v3.9.0)' },
   { file: 'test-ui-polish-v38.mjs', label: 'UI 逻辑全面优化与左侧单人音量唯一入口 (v3.8.1)' },

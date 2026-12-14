@@ -315,6 +315,7 @@ MR_URL=https://localhost:6789/ node test/test-ui-polish-v38.mjs
 
 | 编号 | 套件文件 | 覆盖版本与核心功能点 | 断言数 | 优先级 |
 |---|---|---|---|---|
+| TC-V3-00B | `test/test-pwa-background-v311.mjs` | `v3.11.0` PWA 后台保活增强：`manifest.webmanifest` 与 `sw.js` 校验、静音 WAV 保活轨 + `MediaSession` 锁屏通话会话 + `WakeLock`、移动端切后台无缝接管原生 `<audio>` 与原生 WebRTC 麦克风轨（防 iOS 冻结 `AudioContext` 断音）、回前台自动恢复混音/RNNoise 与共享画面续播、离房完整释放 | 10 | P0 |
 | TC-V3-00A | `test/test-ai-denoise-v310.mjs` | `v3.10.0` AI 深度降噪引擎：本地 `rnnoise.wasm` 加载与 CSP 校验、真实 `AudioWorkletNode('rnnoise-processor')` + 85Hz 高通 + 防破音限幅器初始化、实时神经 VAD 遥测与降噪条、AI 均衡/强力净化 / 标准降噪 / 关闭三档零断流无感切换（零额外 `getUserMedia`）、持久化与 WASM 内存释放、Duo 竖屏「更多」菜单入口 | 13 | P0 |
 | TC-V3-00 | `test/test-audio-devices-v39.mjs` | `v3.9.0` 麦克风与扬声器设备选择：设备枚举去重、未开麦预选与持久化、通话中无缝热切换麦克风（停旧轨切新轨）、扬声器 `setSinkId` 同步覆盖 `AudioContext`/远端 `<audio>`/共享屏幕 `<video>`、`devicechange` 拔插自动回退系统默认、无 `setSinkId` 浏览器（iOS Safari）系统输出提示、Duo 竖屏「更多」菜单入口 | 12 | P0 |
 | TC-V3-01 | `test/test-backend-hardening.mjs` | `v3.8.2` 后端加固：`/api/health`、Push HTTPS 校验与非法退订拦截、`/api/nuke` 默认弱口令拒签、124 次畸形/空载荷 fuzz 零崩溃、异步 `scrypt` 加密频道创建与验密、直切频道自动退旧防幽灵并保留 `deleteAt`、跨频道 WebRTC 信令严格隔离、聊天字段白名单、`add-reaction` 原型污染防御、`kick-user` 全状态清理与通知房主 | 14 | P0 |
