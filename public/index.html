@@ -10,7 +10,7 @@
     <link rel="manifest" href="manifest.webmanifest">
     <link rel="apple-touch-icon" href="icons/icon-192.png">
     <title>语音频道</title>
-    <link rel="stylesheet" href="style.css?v=7639e552">
+    <link rel="stylesheet" href="style.css?v=4579e37e">
 </head>
 <body>
     <div id="lobby" class="lobby">
@@ -70,7 +70,7 @@
                     <span class="conn-dot"></span>
                     <span id="connStatusText">已连接</span>
                 </span>
-                <span id="appVersionTag" class="sidebar-version-tag">v3.11.1</span>
+                <span id="appVersionTag" class="sidebar-version-tag">v3.12.0</span>
             </div>
         </div>
         
@@ -230,6 +230,12 @@
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                     <rect x="4" y="2" width="16" height="20" rx="2" ry="2" transform="rotate(0 12 12)"></rect>
                                     <path d="M12 8v8M8 12h8"></path>
+                                </svg>
+                            </button>
+                            <button id="screenRotateBtn" class="screen-rotate-btn" type="button" title="旋转画面" aria-label="旋转画面">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M21 12a9 9 0 1 1-2.64-6.36"></path>
+                                    <polyline points="21 3 21 9 15 9"></polyline>
                                 </svg>
                             </button>
                             <button id="screenPipBtn" class="screen-pip-btn" type="button" title="画中画" aria-label="画中画">
@@ -844,6 +850,6 @@
     </div>
 
     <script src="/socket.io/socket.io.js"></script>
-    <script src="app.js?v=45133854"></script>
+    <script src="app.js?v=d558e136"></script>
 </body>
 </html>

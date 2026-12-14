@@ -350,6 +350,29 @@ const channelMessages = loadMessages();
 const channelKnownMembers = new Map(); // channelId -> Set<username>（用于 Web Push 隐私边界）
 const screenShareStatus = new Map();   // channelId -> Map<userId, boolean>
 const screenShareSurface = new Map();  // channelId -> Map<userId, 'browser'|'window'|'monitor'|''>
+const screenShareOrientation = new Map(); // channelId -> Map<userId, { orientation, angle, isIOS, isMobile, vw, vh, trackW, trackH }>
+
+function sanitizeScreenOrientationMeta(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const orientation = raw.orientation === 'landscape' ? 'landscape' : (raw.orientation === 'portrait' ? 'portrait' : '');
+  if (!orientation) return null;
+  const rawAngle = Number(raw.angle);
+  const normAngle = Number.isFinite(rawAngle) ? (((Math.round(rawAngle / 90) * 90) % 360) + 360) % 360 : 0;
+  const clampDim = (v) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 && n <= 16384 ? Math.round(n) : 0;
+  };
+  return {
+    orientation,
+    angle: normAngle,
+    isIOS: !!raw.isIOS,
+    isMobile: !!raw.isMobile,
+    vw: clampDim(raw.vw),
+    vh: clampDim(raw.vh),
+    trackW: clampDim(raw.trackW),
+    trackH: clampDim(raw.trackH)
+  };
+}
 const remoteControlSessions = new Map(); // channelId -> Map<sharerName, controllerName>
 const remoteControlPending = new Map();  // channelId -> Map<sharerName, { controller, timer }>
 const inviteTokens = new Map();        // token -> { channelId, createdAt, maxUses, uses, expiresIn }
@@ -626,6 +649,11 @@ function clearUserChannelEphemeralState(channelId, userId, reason) {
     m.delete(userId);
     if (m.size === 0) screenShareSurface.delete(channelId);
   }
+  if (screenShareOrientation.has(channelId)) {
+    const m = screenShareOrientation.get(channelId);
+    m.delete(userId);
+    if (m.size === 0) screenShareOrientation.delete(channelId);
+  }
   if (mutedUsers.has(channelId)) {
     const s = mutedUsers.get(channelId);
     s.delete(userId);
@@ -757,6 +785,7 @@ app.post('/api/nuke', async (req, res) => {
   joinTimers.clear();
   screenShareStatus.clear();
   screenShareSurface.clear();
+  screenShareOrientation.clear();
   mutedUsers.clear();
   activeUsernames.clear();
   userSockets.clear();
@@ -1002,12 +1031,14 @@ io.on('connection', (socket) => {
       console.log(`用户 ${userId} 加入频道 ${channel.name} (${channelId})`);
 
       const channelScreenStatus = screenShareStatus.get(channelId) || new Map();
+      const channelScreenOrientations = screenShareOrientation.get(channelId) || new Map();
       const channelMuted = mutedUsers.get(channelId) || new Set();
       const roomUsers = Array.from(channel.users)
         .filter((u) => u !== userId)
         .map((u) => ({
           name: u,
           screenSharing: channelScreenStatus.get(u) || false,
+          screenOrientationMeta: channelScreenOrientations.get(u) || null,
           muted: channelMuted.has(u),
           ip: userIps.get(u) || ''
         }));
@@ -1369,11 +1400,16 @@ io.on('connection', (socket) => {
     if (!socket.currentChannel || !socket.userId || !data || typeof data !== 'object') return;
     const channelId = socket.currentChannel;
     const sharing = !!data.sharing;
+    const orientationMeta = sharing ? sanitizeScreenOrientationMeta(data.orientationMeta) : null;
     if (sharing) {
       if (!screenShareStatus.has(channelId)) screenShareStatus.set(channelId, new Map());
       screenShareStatus.get(channelId).set(socket.userId, true);
       if (!screenShareSurface.has(channelId)) screenShareSurface.set(channelId, new Map());
       screenShareSurface.get(channelId).set(socket.userId, typeof data.surface === 'string' ? data.surface : '');
+      if (orientationMeta) {
+        if (!screenShareOrientation.has(channelId)) screenShareOrientation.set(channelId, new Map());
+        screenShareOrientation.get(channelId).set(socket.userId, orientationMeta);
+      }
     } else {
       if (screenShareStatus.has(channelId)) {
         const m = screenShareStatus.get(channelId);
@@ -1385,11 +1421,30 @@ io.on('connection', (socket) => {
         m.delete(socket.userId);
         if (m.size === 0) screenShareSurface.delete(channelId);
       }
+      if (screenShareOrientation.has(channelId)) {
+        const m = screenShareOrientation.get(channelId);
+        m.delete(socket.userId);
+        if (m.size === 0) screenShareOrientation.delete(channelId);
+      }
       if (remoteControlSessions.has(channelId) && remoteControlSessions.get(channelId).has(socket.username)) {
         endRemoteControl(channelId, socket.username, 'share-stopped');
       }
     }
-    socket.to(channelId).emit('screen-share-status', { user: socket.userId, sharing });
+    socket.to(channelId).emit('screen-share-status', { user: socket.userId, sharing, orientationMeta });
+  });
+
+  // v3.12.0: 共享屏幕方向/尺寸元数据动态更新（解决 iOS / iPhone Duo 横屏共享方向同步）
+  socket.on('screen-share-orientation', (data) => {
+    if (!socket.currentChannel || !socket.userId || !data || typeof data !== 'object') return;
+    if (!checkRate(socket, 'screen-orientation', 20)) return;
+    const channelId = socket.currentChannel;
+    const chScreen = screenShareStatus.get(channelId);
+    if (!chScreen || !chScreen.get(socket.userId)) return;
+    const orientationMeta = sanitizeScreenOrientationMeta(data.orientationMeta || data);
+    if (!orientationMeta) return;
+    if (!screenShareOrientation.has(channelId)) screenShareOrientation.set(channelId, new Map());
+    screenShareOrientation.get(channelId).set(socket.userId, orientationMeta);
+    socket.to(channelId).emit('screen-share-orientation', { user: socket.userId, orientationMeta });
   });
 
   // ====== RC (v2.67): 远程控制 ======
@@ -1780,6 +1835,7 @@ function deleteChannel(channelId, channel) {
   joinTimers.delete(channelId);
   screenShareStatus.delete(channelId);
   screenShareSurface.delete(channelId);
+  screenShareOrientation.delete(channelId);
   mutedUsers.delete(channelId);
   channelMessages.delete(channelId);
 

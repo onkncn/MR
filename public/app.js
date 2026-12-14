@@ -1685,6 +1685,7 @@ const screenPipBtn = document.getElementById('screenPipBtn');
 const screenPipPlaceholder = document.getElementById('screenPipPlaceholder');
 const screenPipRestoreBtn = document.getElementById('screenPipRestoreBtn');
 const screenOrientationBtn = document.getElementById('screenOrientationBtn');
+const screenRotateBtn = document.getElementById('screenRotateBtn');
 const screenStopViewBtn = document.getElementById('screenStopViewBtn');
 const screenResumeBar = document.getElementById('screenResumeBar');
 const screenResumeBarList = document.getElementById('screenResumeBarList');
@@ -3546,6 +3547,7 @@ function syncInlinePipStream(displayName) {
         const name = displayName || (screenSharingUser ? screenSharingUser.textContent : '共享画面');
         lbl.textContent = `${name} 的屏幕`;
     }
+    if (typeof applyScreenVideoRotation === 'function') applyScreenVideoRotation();
 }
 
 function openInlineScreenPip() {
@@ -6543,6 +6545,163 @@ socket.on('direct-call-accepted', async (data) => {
     });
 });
 
+// ====== v3.12.0: 共享屏幕方向同步、iOS/Duo 横屏自动校正与手动旋转 ======
+const screenShareMetaByUser = new Map();       // userId -> { orientation, angle, isIOS, isMobile, vw, vh, trackW, trackH }
+const manualScreenRotationByUser = new Map();  // userId -> 0 | 90 | 180 | 270
+const autoRotateNotifiedUsers = new Set();     // 每个共享会话仅提示一次自动校正
+let screenOrientationSyncTimer = null;
+
+function getLocalScreenShareOrientationMeta() {
+    const vw = window.innerWidth || (window.screen && window.screen.width) || 0;
+    const vh = window.innerHeight || (window.screen && window.screen.height) || 0;
+    const isLandscape = vw > vh;
+    let angle = 0;
+    try {
+        if (window.screen && window.screen.orientation && typeof window.screen.orientation.angle === 'number') {
+            angle = ((window.screen.orientation.angle % 360) + 360) % 360;
+        } else if (typeof window.orientation === 'number') {
+            angle = ((window.orientation % 360) + 360) % 360;
+        }
+    } catch (e) {}
+    let trackW = 0;
+    let trackH = 0;
+    try {
+        const vt = screenStream && screenStream.getVideoTracks ? screenStream.getVideoTracks()[0] : null;
+        const st = vt && typeof vt.getSettings === 'function' ? vt.getSettings() : null;
+        if (st) {
+            trackW = Math.round(st.width || 0);
+            trackH = Math.round(st.height || 0);
+        }
+    } catch (e) {}
+    return {
+        orientation: isLandscape ? 'landscape' : 'portrait',
+        angle,
+        isIOS: isIOS(),
+        isMobile: isMobileOrTouchDevice(),
+        vw: Math.round(vw),
+        vh: Math.round(vh),
+        trackW,
+        trackH
+    };
+}
+
+function emitLocalScreenShareOrientation() {
+    if (!screenSharing || !currentChannel || !userName) return;
+    const orientationMeta = getLocalScreenShareOrientationMeta();
+    screenShareMetaByUser.set(userName, orientationMeta);
+    try {
+        socket.emit('screen-share-orientation', { orientationMeta });
+    } catch (e) {}
+    if (viewingScreenOf === userName) {
+        applyScreenVideoRotation();
+    }
+}
+
+function scheduleLocalScreenShareOrientationSync() {
+    if (!screenSharing) return;
+    clearTimeout(screenOrientationSyncTimer);
+    screenOrientationSyncTimer = setTimeout(() => {
+        emitLocalScreenShareOrientation();
+    }, 250);
+}
+
+function computeEffectiveScreenRotation(targetUser, videoEl) {
+    if (!targetUser) return 0;
+    if (manualScreenRotationByUser.has(targetUser)) {
+        return manualScreenRotationByUser.get(targetUser) || 0;
+    }
+    const meta = screenShareMetaByUser.get(targetUser);
+    if (!meta) return 0;
+    const vw = (videoEl && videoEl.videoWidth) || meta.trackW || 0;
+    const vh = (videoEl && videoEl.videoHeight) || meta.trackH || 0;
+    // iOS / iPhone Duo 横屏共享时，ReplayKit 缓冲帧常以竖屏尺寸（vw < vh）侧放输出
+    if ((meta.isIOS || meta.isMobile) && meta.orientation === 'landscape' && vw > 0 && vh > 0 && vw < vh) {
+        return meta.angle === 270 ? 90 : 270;
+    }
+    return 0;
+}
+
+function applyVideoElementRotation(videoEl, containerEl, deg) {
+    if (!videoEl) return;
+    if (deg === 90 || deg === 270) {
+        videoEl.classList.remove('screen-video-rotated-half');
+        // 先脱离文档流（position: absolute），再测量容器真实宽高，避免未旋转视频的固有高度撑大 flex 容器
+        videoEl.classList.add('screen-video-rotated-quarter');
+        const cw = (containerEl && containerEl.clientWidth) || window.innerWidth || 0;
+        const ch = (containerEl && containerEl.clientHeight) || window.innerHeight || 0;
+        if (cw > 0 && ch > 0) {
+            videoEl.style.setProperty('--rot-w', `${ch}px`);
+            videoEl.style.setProperty('--rot-h', `${cw}px`);
+            videoEl.style.setProperty('--rot-deg', `${deg}deg`);
+        }
+        return;
+    }
+    videoEl.classList.remove('screen-video-rotated-quarter', 'screen-video-rotated-half');
+    videoEl.style.removeProperty('--rot-w');
+    videoEl.style.removeProperty('--rot-h');
+    videoEl.style.removeProperty('--rot-deg');
+    if (deg === 180) {
+        videoEl.classList.add('screen-video-rotated-half');
+    }
+}
+
+function applyScreenVideoRotation() {
+    const targetUser = viewingScreenOf;
+    const deg = targetUser ? computeEffectiveScreenRotation(targetUser, remoteScreenVideo) : 0;
+    const wrapper = document.getElementById('screenShareVideo');
+    applyVideoElementRotation(remoteScreenVideo, wrapper, deg);
+    if (inlinePipEl) {
+        const pipVideo = inlinePipEl.querySelector('video');
+        applyVideoElementRotation(pipVideo, inlinePipEl, deg);
+    }
+    if (screenRotateBtn) {
+        screenRotateBtn.classList.toggle('active', deg !== 0);
+        screenRotateBtn.title = deg ? `旋转画面（当前 ${deg}°）` : '旋转画面';
+        screenRotateBtn.setAttribute('aria-label', screenRotateBtn.title);
+    }
+    if (targetUser && deg !== 0 && !manualScreenRotationByUser.has(targetUser) && !autoRotateNotifiedUsers.has(targetUser)) {
+        autoRotateNotifiedUsers.add(targetUser);
+        if (typeof showChatToast === 'function') {
+            showChatToast('已自动横屏校正，如方向有偏可点右上角旋转', 'info', 2800);
+        }
+    }
+}
+
+if (screenRotateBtn) {
+    bindInstantTap(screenRotateBtn, () => {
+        if (!viewingScreenOf) return;
+        const currentDeg = computeEffectiveScreenRotation(viewingScreenOf, remoteScreenVideo);
+        const nextDeg = (currentDeg + 90) % 360;
+        manualScreenRotationByUser.set(viewingScreenOf, nextDeg);
+        applyScreenVideoRotation();
+        if (typeof showChatToast === 'function') {
+            showChatToast(nextDeg === 0 ? '已恢复画面原始方向' : `画面已旋转 ${nextDeg}°`, 'info', 1600);
+        }
+    });
+}
+if (remoteScreenVideo) {
+    remoteScreenVideo.addEventListener('loadedmetadata', () => applyScreenVideoRotation());
+    remoteScreenVideo.addEventListener('resize', () => applyScreenVideoRotation());
+}
+(function bindScreenRotationLayoutObservers() {
+    const wrapper = document.getElementById('screenShareVideo');
+    if (wrapper && typeof ResizeObserver !== 'undefined') {
+        new ResizeObserver(() => {
+            if (viewingScreenOf) applyScreenVideoRotation();
+        }).observe(wrapper);
+    }
+    window.addEventListener('resize', () => {
+        if (viewingScreenOf) applyScreenVideoRotation();
+        scheduleLocalScreenShareOrientationSync();
+    }, { passive: true });
+    window.addEventListener('orientationchange', () => {
+        setTimeout(() => {
+            if (viewingScreenOf) applyScreenVideoRotation();
+            scheduleLocalScreenShareOrientationSync();
+        }, 180);
+    }, { passive: true });
+})();
+
 function showScreenShare(userId) {
     hideSelfScreenPreviewPrompt();
     hideSelfScreenPreviewPauseBtn();
@@ -6556,6 +6715,7 @@ function showScreenShare(userId) {
         }
         screenShareContainer.classList.add('hidden');
         screenShareContainer.classList.remove('self-preview-paused');
+        applyScreenVideoRotation();
         renderVoiceStage();
         return;
     }
@@ -6566,6 +6726,7 @@ function showScreenShare(userId) {
     screenShareContainer.classList.remove('self-preview-paused');
     screenSharingUser.textContent = userId;
     syncInlinePipStream(userId);
+    applyScreenVideoRotation();
     renderVoiceStage();
 }
 
@@ -6582,7 +6743,8 @@ function ensureSelfScreenPreviewPrompt() {
         <span class="self-screen-preview-text">本地预览已暂停以降低资源占用</span>
         <span class="self-screen-preview-action">查看共享内容</span>
     `;
-    prompt.addEventListener('click', () => {
+    // v3.12.0: 改用 bindInstantTap 免疫 iOS 触控吞 click，确保点击「查看共享内容」瞬时生效
+    bindInstantTap(prompt, () => {
         selfScreenPreviewEnabled = true;
         switchScreenView(userName);
     });
@@ -6606,8 +6768,7 @@ function ensureSelfScreenPreviewPauseBtn() {
     btn.type = 'button';
     btn.className = 'self-screen-preview-pause hidden';
     btn.textContent = '暂停本地预览';
-    btn.addEventListener('click', (e) => {
-        e.stopPropagation();
+    bindInstantTap(btn, () => {
         showOwnScreenShareStatus();
     });
 
@@ -6703,11 +6864,6 @@ function switchScreenView(targetUser) {
     }
     hideSelfScreenPreviewPrompt();
     screenShareContainer.classList.remove('self-preview-paused');
-    if (targetUser === userName) {
-        ensureSelfScreenPreviewPauseBtn().classList.remove('hidden');
-    } else {
-        hideSelfScreenPreviewPauseBtn();
-    }
     remoteScreenVideo.srcObject = stream;
     remoteScreenVideo.autoplay = true;
     remoteScreenVideo.playsInline = true;
@@ -6721,7 +6877,14 @@ function switchScreenView(targetUser) {
     
     const displayName = targetUser === userName ? targetUser + ' (你)' : targetUser;
     showScreenShare(displayName);
+    // v3.12.0: 必须在 showScreenShare() 之后显示「暂停本地预览」按钮，否则会被 showScreenShare 内立即隐藏
+    if (targetUser === userName) {
+        ensureSelfScreenPreviewPauseBtn().classList.remove('hidden');
+    } else {
+        hideSelfScreenPreviewPauseBtn();
+    }
     screenSharingUser.textContent = displayName;
+    applyScreenVideoRotation();
     
     // 尝试播放
     remoteScreenVideo.play().catch(() => {
@@ -6998,6 +7161,10 @@ function cleanupAllMedia() {
     // 清理其他状态
     pendingCandidates.clear();
     screenStreams.clear();
+    screenShareMetaByUser.clear();
+    manualScreenRotationByUser.clear();
+    autoRotateNotifiedUsers.clear();
+    clearTimeout(screenOrientationSyncTimer);
     audioTrack = null;
     audioEnabled = false;
     screenSharing = false;
@@ -8202,6 +8369,7 @@ async function startScreenShare() {
         }
         
         console.log('视频轨道:', videoTracks[0]);
+        try { videoTracks[0].contentHint = 'detail'; } catch (e) {}
         
         screenSharing = true;
         updateScreenShareButton();
@@ -8255,7 +8423,10 @@ async function startScreenShare() {
             });
         }
         
-        socket.emit('screen-share-status', { user: userName, sharing: true, surface: rcShareSurfaceNow() });
+        const orientationMeta = getLocalScreenShareOrientationMeta();
+        screenShareMetaByUser.set(userName, orientationMeta);
+        socket.emit('screen-share-status', { user: userName, sharing: true, surface: rcShareSurfaceNow(), orientationMeta });
+        setTimeout(() => emitLocalScreenShareOrientation(), 600);
         
         videoTracks[0].onended = () => {
             console.log('屏幕共享轨道结束');
@@ -8299,6 +8470,10 @@ async function stopScreenShare() {
     
     // 从 screenStreams 中移除自己的屏幕
     screenStreams.delete(userName);
+    screenShareMetaByUser.delete(userName);
+    manualScreenRotationByUser.delete(userName);
+    autoRotateNotifiedUsers.delete(userName);
+    clearTimeout(screenOrientationSyncTimer);
     
     // 清除本地屏幕预览（仅当显示的是自己的屏幕时）
     if (remoteScreenVideo.srcObject === oldScreenStream) {
@@ -8409,6 +8584,9 @@ function createPeerConnection(remoteUserName) {
             event.track.onended = () => {
                 console.log(remoteUserName, '的屏幕共享轨道结束');
                 screenStreams.delete(remoteUserName);
+                screenShareMetaByUser.delete(remoteUserName);
+                manualScreenRotationByUser.delete(remoteUserName);
+                autoRotateNotifiedUsers.delete(remoteUserName);
                 updateScreenShareBar();
                 if (viewingScreenOf === remoteUserName) {
                     const otherSharers = Array.from(screenStreams.keys());
@@ -9072,6 +9250,9 @@ socket.on('room-users', (users) => {
         const isSharing = typeof u === 'object' ? u.screenSharing : false;
         const isMuted = typeof u === 'object' && u.muted;
         const ip = typeof u === 'object' ? (u.ip || '') : '';
+        if (typeof u === 'object' && u.screenOrientationMeta && name !== userName) {
+            screenShareMetaByUser.set(name, u.screenOrientationMeta);
+        }
         
         if (name !== userName && !participants.has(name)) {
             participants.set(name, { audioEnabled: !isMuted, screenSharing: isSharing || false, muted: isMuted || false, ip });
@@ -9123,9 +9304,16 @@ socket.on('screen-share-status', (data) => {
     if (data.user !== userName) {
         if (data.sharing) {
             console.log(`${data.user} 开始共享屏幕`);
+            if (data.orientationMeta) {
+                screenShareMetaByUser.set(data.user, data.orientationMeta);
+                if (viewingScreenOf === data.user) applyScreenVideoRotation();
+            }
         } else {
-            // 对方停止共享，清理其屏幕流
+            // 对方停止共享，清理其屏幕流与方向状态
             screenStreams.delete(data.user);
+            screenShareMetaByUser.delete(data.user);
+            manualScreenRotationByUser.delete(data.user);
+            autoRotateNotifiedUsers.delete(data.user);
             // RC (v2.67): 若正控制/申请该共享者 → 本地兜底重置（服务端也会发 ended）
             if (rcState !== 'idle' && rcSharer === data.user) rcResetAll();
             updateScreenShareBar();
@@ -9140,6 +9328,15 @@ socket.on('screen-share-status', (data) => {
                 }
             }
         }
+    }
+});
+
+// v3.12.0: 接收共享者方向/尺寸动态变化并自动刷新画面旋转
+socket.on('screen-share-orientation', (data) => {
+    if (!data || !data.user || !data.orientationMeta) return;
+    screenShareMetaByUser.set(data.user, data.orientationMeta);
+    if (viewingScreenOf === data.user) {
+        applyScreenVideoRotation();
     }
 });
 

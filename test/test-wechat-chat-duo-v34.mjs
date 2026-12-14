@@ -93,7 +93,7 @@ try {
       avatars,
     };
   });
-  assert(init.ver === (process.env.MR_EXPECTED_VERSION || 'v3.11.1'), `Version badge is v3.8.1 (got ${init.ver})`);
+  assert(init.ver === (process.env.MR_EXPECTED_VERSION || 'v3.12.0'), `Version badge is v3.8.1 (got ${init.ver})`);
   assert(init.isSplit, `Duo inner portrait opens cleanly in split mode`);
   assert(init.barH <= 64 && init.moreVisible && init.sendHiddenWhenEmpty && init.tbHiddenInIdle, `WeChat single-row composer bar (${JSON.stringify(init)})`);
   assert(init.title === 'WxRoom (2)' && init.avatars === 18, `WeChat header title 'WxRoom (2)' & rounded-square avatars rendered (${init.title}, avatars=${init.avatars})`);
