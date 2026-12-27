@@ -3413,21 +3413,27 @@ allVolumeWrappers.forEach((wrapper) => {
         wrapper.classList.add('active');
     }
 
-    function scheduleHide(delay = 260) {
+    function scheduleHide(delay = 340) {
         clearTimeout(hideTimer);
         hideTimer = setTimeout(() => {
-            if (!wrapper.classList.contains('dragging')) {
+            if (!wrapper.classList.contains('dragging') && !wrapper.matches(':hover') && !popover.matches(':hover')) {
                 wrapper.classList.remove('active');
             }
         }, delay);
     }
 
-    // 桌面鼠标/触控板：pointerType === 'mouse' 悬停按钮或浮层打开，拖拽中绝不自动关闭
+    // 桌面鼠标/触控板：pointerType === 'mouse' 悬停按钮或浮层打开，拖拽及鼠标在浮层内绝不自动关闭
     wrapper.addEventListener('pointerenter', (e) => {
         if (e.pointerType === 'mouse') showSlider();
     });
     wrapper.addEventListener('pointerleave', (e) => {
-        if (e.pointerType === 'mouse') scheduleHide(260);
+        if (e.pointerType === 'mouse') scheduleHide(340);
+    });
+    popover.addEventListener('pointerenter', (e) => {
+        if (e.pointerType === 'mouse') showSlider();
+    });
+    popover.addEventListener('pointermove', (e) => {
+        if (e.pointerType === 'mouse') clearTimeout(hideTimer);
     });
 
     // 移动端触摸：轻点不做 DOM 显隐变更（防止 iOS WebKit tap-to-hover 吞掉 click），

@@ -102,7 +102,7 @@ try {
       clickableAvatars,
     };
   });
-  assert(deskInit.ver === (process.env.MR_EXPECTED_VERSION || 'v3.12.0'), `Version badge is v3.8.1 (got ${deskInit.ver})`);
+  assert(deskInit.ver === (process.env.MR_EXPECTED_VERSION || 'v3.12.1'), `Version badge is v3.8.1 (got ${deskInit.ver})`);
   assert(deskInit.spkMax === '200', `Master speaker slider max upgraded to 200% (got ${deskInit.spkMax})`);
   assert(deskInit.ctxState === 'running' && deskInit.masterGain === 1 && deskInit.aliceGain === 1 && deskInit.bobGain === 1, `Web Audio mixer running with 1.0 gains (${JSON.stringify(deskInit)})`);
   assert(deskInit.aliceRawMuted === true, `Off-DOM <audio> stays muted when Web Audio ctx is running (zero double-voice echo)`);
@@ -128,6 +128,31 @@ try {
     return { g160, g40, gMuted, gRestored };
   });
   assert(masterRes.g160 === 1.6 && masterRes.g40 === 0.4 && masterRes.gMuted === 0 && masterRes.gRestored === 0.4, `Master speaker slider & mute control Web Audio master gain accurately (${JSON.stringify(masterRes)})`);
+
+  // v3.12.1 regression: Hovering Mic / Speaker button while #voiceStage is active and moving mouse up onto slider must NOT dismiss slider
+  for (const wid of ['micControlWrapper', 'speakerControlWrapper']) {
+    const btnPos = await page.evaluate((id) => {
+      const r = document.querySelector(`#${id} .control-btn`).getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    }, wid);
+    await page.mouse.move(btnPos.x, btnPos.y);
+    await new Promise((r) => setTimeout(r, 180));
+    const sliderInfo = await page.evaluate((id) => {
+      const w = document.getElementById(id);
+      const pop = w.querySelector('.volume-control');
+      const tr = pop.querySelector('.volume-slider-wrapper').getBoundingClientRect();
+      const cx = tr.left + tr.width / 2;
+      const cy = tr.top + tr.height / 2;
+      const hit = document.elementFromPoint(cx, cy);
+      return { active: w.classList.contains('active'), cx, cy, hitInside: Boolean(hit && pop.contains(hit)) };
+    }, wid);
+    await page.mouse.move(sliderInfo.cx + 4, sliderInfo.cy, { steps: 10 });
+    await new Promise((r) => setTimeout(r, 420));
+    const stayedOpen = await page.evaluate((id) => document.getElementById(id).classList.contains('active'), wid);
+    assert(sliderInfo.active && sliderInfo.hitInside && stayedOpen, `Desktop ${wid}: hover-to-slider stays above #voiceStage and remains open when moving mouse onto slider (${JSON.stringify({ ...sliderInfo, stayedOpen })})`);
+    await page.mouse.move(10, 10);
+    await new Promise((r) => setTimeout(r, 380));
+  }
 
   // Clicking self avatar must NOT open popover
   await page.click('.channel-participant-item[data-user="MeUser"] .channel-participant-avatar');
