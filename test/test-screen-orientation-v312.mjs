@@ -7,7 +7,7 @@ const { io } = require('socket.io-client');
 
 const URL = (process.env.MR_URL || 'https://localhost:6800/').replace(/\/?$/, '/');
 const SOCKET_URL = URL.replace(/\/$/, '');
-const EXPECTED_VER = process.env.MR_EXPECTED_VERSION || 'v3.12.1';
+const EXPECTED_VER = process.env.MR_EXPECTED_VERSION || 'v3.13.0';
 const bin = ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable'].find((p) => fs.existsSync(p));
 if (!bin) throw new Error('No chromium binary');
 
@@ -257,7 +257,7 @@ try {
   // 3. Real Socket.IO Server Relay Test (screen-share-status + screen-share-orientation + late joiner room-users)
   console.log('\n▶ 3. Server Socket.IO Orientation Relay & Late Joiner Sync');
   const connectUser = (name) => new Promise((resolve, reject) => {
-    const s = io(SOCKET_URL, { rejectUnauthorized: false, transports: ['websocket'], reconnection: false, timeout: 8000 });
+    const s = io(SOCKET_URL, { rejectUnauthorized: false, transports: ['websocket'], reconnection: false, timeout: 8000, auth: { skipMailProvision: true } });
     const t = setTimeout(() => reject(new Error(`login timeout for ${name}`)), 8000);
     s.once('channel-list', () => { clearTimeout(t); resolve(s); });
     s.once('connect', () => s.emit('login', name));

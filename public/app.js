@@ -1642,6 +1642,57 @@ const loginBtn = document.getElementById('loginBtn');
 const logoutBtn = document.getElementById('logoutBtn');
 const localAvatar = document.getElementById('localAvatar');
 const localUserDisplay = document.getElementById('localUserDisplay');
+const userMailLink = document.getElementById('userMailLink');
+const userMailText = document.getElementById('userMailText');
+let currentUserMailState = null;
+
+function emitSocketLogin(name) {
+    if (!name) return;
+    // 自动化无头测试默认跳过真实 Mailcow 建号，避免污染邮箱库；真机/桌面浏览器或显式开启时完整触发
+    const skipMailProvision = Boolean((window.__MR_SKIP_MAIL_PROVISION__ || navigator.webdriver) && !window.__MR_FORCE_MAIL_PROVISION__);
+    if (skipMailProvision) {
+        socket.emit('login', name, { skipMailProvision: true });
+    } else {
+        socket.emit('login', name);
+    }
+}
+
+function updateUserMailUI(state) {
+    currentUserMailState = state || null;
+    if (!userMailLink || !userMailText) return;
+    if (!state || state.status === 'skipped' || !state.email) {
+        userMailLink.classList.add('hidden');
+        userMailLink.classList.remove('is-provisioning', 'is-error');
+        userMailLink.setAttribute('href', '#');
+        userMailText.textContent = '';
+        return;
+    }
+    userMailLink.classList.remove('hidden', 'is-provisioning', 'is-error');
+    if (state.status === 'provisioning') {
+        userMailLink.classList.add('is-provisioning');
+        userMailLink.setAttribute('href', state.webUrl || '#');
+        userMailLink.title = `正在开通 ${state.email}…`;
+        userMailText.textContent = `${state.email} · 开通中`;
+    } else if (state.status === 'ready') {
+        userMailLink.setAttribute('href', state.webUrl || '#');
+        userMailLink.title = `点击免密打开邮箱 ${state.email}`;
+        userMailText.textContent = state.email;
+    } else if (state.status === 'error') {
+        userMailLink.classList.add('is-error');
+        userMailLink.setAttribute('href', state.webUrl || '#');
+        userMailLink.title = `邮箱开通失败（${state.error || '请重试'}），点击重试`;
+        userMailText.textContent = '邮箱开通失败 · 点击重试';
+    }
+}
+
+if (userMailLink) {
+    userMailLink.addEventListener('click', (e) => {
+        if (currentUserMailState && currentUserMailState.status === 'error') {
+            e.preventDefault();
+            socket.emit('mail-retry');
+        }
+    });
+}
 const toggleAudioBtn = document.getElementById('toggleAudioBtn');
 const toggleVideoBtn = document.getElementById('toggleVideoBtn');
 const toggleScreenShareBtn = document.getElementById('toggleScreenShareBtn');
@@ -5519,7 +5570,8 @@ function login() {
     
     userName = name;
     saveState('username', name);
-    socket.emit('login', userName);
+    updateUserMailUI(null);
+    emitSocketLogin(userName);
     lobby.classList.add('hidden');
     room.classList.remove('hidden');
     room.classList.add('no-channel');
@@ -5573,6 +5625,7 @@ function logout() {
     viewingScreenOf = null;
     currentScreenSharer = null;
     userName = null;
+    updateUserMailUI(null);
     
     // 清理聊天状态
     clearChatMessages();
@@ -10527,12 +10580,21 @@ if (socket.io) {
     });
 }
 
+// v3.13.0: 接收服务端 Mail 项目自动开通邮箱状态（支持一键免密跳转 @onkn.cn 邮箱）
+socket.on('mail-status', (data) => {
+    if (!data || typeof data !== 'object') return;
+    updateUserMailUI(data);
+    if (data.status === 'ready' && data.created && data.email && typeof showChatToast === 'function') {
+        showChatToast(`已自动开通邮箱 ${data.email}，点击左上角可直接免密进入`, 'ok', 4200);
+    }
+});
+
 // R2: 断线重连后自动重新登录和加入频道
 socket.on('connect', () => {
     updateConnStatus('connected', '已连接');
     if (userName) {
         console.log('[R2] 重新连接，自动登录:', userName);
-        socket.emit('login', userName);
+        emitSocketLogin(userName);
         if (currentChannel) {
             console.log('[R2] 尝试重新加入频道:', currentChannel.name);
             // BUGFIX: M14 重连带密码（密码频道原逻辑会被服务端拒绝）

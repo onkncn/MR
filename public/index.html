@@ -10,7 +10,7 @@
     <link rel="manifest" href="manifest.webmanifest">
     <link rel="apple-touch-icon" href="icons/icon-192.png">
     <title>语音频道</title>
-    <link rel="stylesheet" href="style.css?v=52737cb6">
+    <link rel="stylesheet" href="style.css?v=7ce8a121">
 </head>
 <body>
     <div id="lobby" class="lobby">
@@ -40,7 +40,16 @@
                         <div class="avatar-icon" id="localAvatar">你</div>
                         <div class="status-dot online"></div>
                     </div>
-                    <div class="user-name" id="localUserDisplay">用户</div>
+                    <div class="user-identity">
+                        <div class="user-name" id="localUserDisplay">用户</div>
+                        <a id="userMailLink" class="user-mail-link hidden" href="#" target="_blank" rel="noopener noreferrer" title="点击免密打开邮箱">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="11" height="11" aria-hidden="true">
+                                <rect x="2" y="4" width="20" height="16" rx="2"></rect>
+                                <polyline points="22,6 12,13 2,6"></polyline>
+                            </svg>
+                            <span id="userMailText"></span>
+                        </a>
+                    </div>
                 </div>
                 <button id="logoutBtn" class="logout-btn" title="退出">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -70,7 +79,7 @@
                     <span class="conn-dot"></span>
                     <span id="connStatusText">已连接</span>
                 </span>
-                <span id="appVersionTag" class="sidebar-version-tag">v3.12.1</span>
+                <span id="appVersionTag" class="sidebar-version-tag">v3.13.0</span>
             </div>
         </div>
         
@@ -850,6 +859,6 @@
     </div>
 
     <script src="/socket.io/socket.io.js"></script>
-    <script src="app.js?v=64618d6e"></script>
+    <script src="app.js?v=0feb6c52"></script>
 </body>
 </html>

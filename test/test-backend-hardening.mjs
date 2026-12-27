@@ -23,7 +23,7 @@ function assert(cond, msg) {
 
 function connectUser(name) {
   return new Promise((resolve, reject) => {
-    const s = io(BASE, { transports: ['websocket'], rejectUnauthorized: false, reconnection: false });
+    const s = io(BASE, { transports: ['websocket'], rejectUnauthorized: false, reconnection: false, auth: { skipMailProvision: true } });
     const t = setTimeout(() => reject(new Error(`connect timeout for ${name}`)), 8000);
     s.once('channel-list', (list) => {
       clearTimeout(t);

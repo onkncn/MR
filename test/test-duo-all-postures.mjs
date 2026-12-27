@@ -30,6 +30,7 @@ function assert(cond, msg) {
 async function enterChannelWithoutPolluting(page) {
   // Login as ephemeral test user and enter first existing channel (no channel creation / no message sending)
   await page.evaluate(() => {
+    window.__MR_SKIP_MAIL_PROVISION__ = true;
     const input = document.getElementById('userName');
     const btn = document.getElementById('loginBtn');
     if (input && btn && !document.getElementById('lobby').classList.contains('hidden')) {
@@ -112,7 +113,7 @@ try {
   });
   assert(metaAndCss.cap === 'yes', 'apple-mobile-web-app-capable=yes');
   assert(metaAndCss.sb === 'black-translucent', 'apple-mobile-web-app-status-bar-style=black-translucent');
-  assert(metaAndCss.ver === (process.env.MR_EXPECTED_VERSION || 'v3.12.1'), `version tag is v3.8.1 (got ${metaAndCss.ver})`);
+  assert(metaAndCss.ver === (process.env.MR_EXPECTED_VERSION || 'v3.13.0'), `version tag is v3.8.1 (got ${metaAndCss.ver})`);
   assert(metaAndCss.hasHorizSeg, 'CSS has @media (horizontal-viewport-segments: 2)');
   assert(metaAndCss.hasVertSeg, 'CSS has @media (vertical-viewport-segments: 2)');
 

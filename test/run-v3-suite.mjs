@@ -13,6 +13,7 @@ const targetUrl = (process.env.MR_URL || 'https://localhost:6800').replace(/\/+$
 const suites = [
   { file: 'test-backend-hardening.mjs', label: '后端安全/防崩/状态机加固 (v3.8.2)' },
   { file: 'push-api.js', label: 'Web Push 订阅端点与落盘校验' },
+  { file: 'test-mail-autoreg-v313.mjs', label: 'Mail 项目自动开通同名 @onkn.cn 邮箱与侧边栏一键直达 (v3.13.0)' },
   { file: 'test-screen-orientation-v312.mjs', label: '共享屏幕横屏自动校正/手动旋转与「查看共享内容」触控修复 (v3.12.0)' },
   { file: 'test-pwa-background-v311.mjs', label: 'PWA 后台语音保活/原生接管/MediaSession/WakeLock (v3.11.0)' },
   { file: 'test-ai-denoise-v310.mjs', label: 'RNNoise 神经网络 AI 降噪引擎与三档无感切换 (v3.10.0)' },

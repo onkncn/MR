@@ -169,6 +169,15 @@ body {
     min-width: 0;
 }
 
+.user-identity {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    min-width: 0;
+    flex: 1;
+}
+
 .user-info-wrapper .user-name {
     font-size: 14px;
     font-weight: 500;
@@ -176,6 +185,53 @@ body {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    max-width: 100%;
+    line-height: 1.25;
+}
+
+/* v3.13.0: Mail 项目自动开通邮箱胶囊（中性灰毛玻璃，一键免密直达） */
+.user-mail-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 100%;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    color: var(--g-txt-1, #b3b7be);
+    font-size: 11px;
+    line-height: 1.35;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+.user-mail-link:hover {
+    background: rgba(255, 255, 255, 0.13);
+    border-color: rgba(255, 255, 255, 0.20);
+    color: #f4f5f7;
+}
+.user-mail-link svg {
+    flex-shrink: 0;
+    opacity: 0.85;
+}
+.user-mail-link span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.user-mail-link.is-provisioning {
+    opacity: 0.72;
+    pointer-events: none;
+}
+.user-mail-link.is-error {
+    color: #fde68a;
+    border-color: rgba(245, 165, 36, 0.35);
+    background: rgba(245, 165, 36, 0.10);
+}
+.user-mail-link.hidden {
+    display: none !important;
 }
 
 .logout-btn {

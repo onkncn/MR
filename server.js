@@ -134,11 +134,131 @@ try {
 }
 if (webPush && config.pushVapidPublicKey && config.pushVapidPrivateKey) {
   try {
-    webPush.setVapidDetails('mailto:admin@onkn.cn', config.pushVapidPublicKey, config.pushVapidPrivateKey);
+    const vapidMailto = (config.mail && typeof config.mail.vapidEmail === 'string' && config.mail.vapidEmail.trim())
+      || 'mailto:chat@onkn.cn';
+    webPush.setVapidDetails(vapidMailto, config.pushVapidPublicKey, config.pushVapidPrivateKey);
   } catch (e) {
     console.log('[push] VAPID 初始化失败: ' + e.message);
     webPush = null;
   }
+}
+
+// ====== v3.13.0: Mail 项目自动注册邮箱集成（@onkn.cn · 127.0.0.1:8890/api/mail） ======
+const mailConfig = {
+  enabled: config.mail ? config.mail.enabled !== false : true,
+  apiUrl: process.env.MR_MAIL_API_URL || (config.mail && config.mail.apiUrl) || 'http://127.0.0.1:8890/api/mail',
+  domain: (config.mail && config.mail.domain) || config.domain || 'onkn.cn',
+  webUrl: (config.mail && config.mail.webUrl) || 'https://onkn.cn/static/mail/',
+  timeoutMs: (config.mail && Number(config.mail.timeoutMs)) || 15000
+};
+const provisionedMailboxes = new Set();      // 已确认开通的邮箱地址缓存（免重复触发 docker exec）
+const pendingMailProvisions = new Map();     // addr -> Promise（并发登录去重）
+
+function normalizeMailLocalPart(username) {
+  if (!username || typeof username !== 'string') return null;
+  const raw = username.trim();
+  // 与 mail_api.py _acct() 保持一致：仅合法 ASCII 英文/数字/._- 自动开通，中文或特殊字符跳过
+  if (!/^[A-Za-z0-9._-]{1,64}$/.test(raw)) return null;
+  const local = raw.toLowerCase();
+  if (local === '.' || local === '..' || local.startsWith('-')) return null;
+  return local;
+}
+
+function buildMailWebUrl(emailAddr) {
+  const base = String(mailConfig.webUrl || 'https://onkn.cn/static/mail/').replace(/\?.*$/, '');
+  return `${base}?acct=${encodeURIComponent(emailAddr)}`;
+}
+
+async function callMailProjectApi(payload) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), mailConfig.timeoutMs);
+  try {
+    const resp = await fetch(mailConfig.apiUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: ctrl.signal
+    });
+    const text = await resp.text();
+    let json = {};
+    try { json = JSON.parse(text); } catch (e) {}
+    if (!resp.ok || json.error) {
+      throw new Error(json.error || `HTTP ${resp.status}`);
+    }
+    return json;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function ensureUserMailbox(localPart) {
+  const addr = `${localPart}@${mailConfig.domain}`;
+  const webUrl = buildMailWebUrl(addr);
+  if (provisionedMailboxes.has(addr)) {
+    return { email: addr, webUrl, created: false, cached: true };
+  }
+  if (pendingMailProvisions.has(addr)) {
+    return pendingMailProvisions.get(addr);
+  }
+  const job = (async () => {
+    try {
+      const res = await callMailProjectApi({ op: 'create', acct: addr });
+      if (provisionedMailboxes.size >= 5000) provisionedMailboxes.clear();
+      provisionedMailboxes.add(addr);
+      const created = Boolean(res && res.created);
+      if (created) {
+        console.log(`[Mail] 已自动开通邮箱: ${addr}`);
+      }
+      return { email: addr, webUrl, created, cached: false };
+    } finally {
+      pendingMailProvisions.delete(addr);
+    }
+  })();
+  pendingMailProvisions.set(addr, job);
+  return job;
+}
+
+function triggerSocketMailProvision(socket, name, skipProvision = false) {
+  if (!mailConfig.enabled) return;
+  const local = normalizeMailLocalPart(name);
+  if (!local) {
+    socket.emit('mail-status', { status: 'skipped', reason: 'non-ascii' });
+    return;
+  }
+  if (skipProvision) {
+    socket.emit('mail-status', { status: 'skipped', reason: 'test-skip' });
+    return;
+  }
+  if (!checkRate(socket, 'mail-provision', 10)) return;
+  const addr = `${local}@${mailConfig.domain}`;
+  const webUrl = buildMailWebUrl(addr);
+  if (provisionedMailboxes.has(addr)) {
+    socket.emit('mail-status', { status: 'ready', email: addr, webUrl, created: false });
+    return;
+  }
+  socket.emit('mail-status', { status: 'provisioning', email: addr, webUrl });
+  ensureUserMailbox(local)
+    .then((info) => {
+      if (socket.connected && socket.username === name) {
+        socket.emit('mail-status', {
+          status: 'ready',
+          email: info.email,
+          webUrl: info.webUrl,
+          created: Boolean(info.created)
+        });
+      }
+    })
+    .catch((err) => {
+      console.warn(`[Mail] 自动开通 ${addr} 失败:`, err && err.message ? err.message : err);
+      if (socket.connected && socket.username === name) {
+        socket.emit('mail-status', {
+          status: 'error',
+          email: addr,
+          webUrl,
+          error: (err && err.message) ? String(err.message).slice(0, 120) : '邮箱服务暂不可用'
+        });
+      }
+    });
 }
 
 let pushSubsCache = (() => {
@@ -726,6 +846,7 @@ app.get('/api/health', (req, res) => {
     pendingCalls: pendingDirectCalls.size,
     scheduledMessages: scheduledMessageTimers.size,
     pushSubscriptions: pushSubsCache.length,
+    mailAutoReg: mailConfig.enabled,
     memoryMB: Math.round(process.memoryUsage().rss / 1024 / 1024)
   });
 });
@@ -890,7 +1011,7 @@ app.post('/api/push/unsubscribe', async (req, res) => {
 io.on('connection', (socket) => {
   console.log('用户连接:', socket.id);
 
-  socket.on('login', (username) => {
+  socket.on('login', (username, opts) => {
     if (!username || typeof username !== 'string') return;
     const name = username.trim();
     if (name.length === 0 || name.length > 20) return;
@@ -940,6 +1061,19 @@ io.on('connection', (socket) => {
       if (serialized) list.push(serialized);
     }
     socket.emit('channel-list', list);
+
+    // v3.13.0: 异步自动通过 Mail 项目开通同名 @onkn.cn 邮箱（仅合法英文/数字用户名，非阻塞）
+    const skipMail = Boolean(
+      (opts && typeof opts === 'object' && opts.skipMailProvision) ||
+      (socket.handshake && socket.handshake.auth && socket.handshake.auth.skipMailProvision)
+    );
+    triggerSocketMailProvision(socket, name, skipMail);
+  });
+
+  // v3.13.0: 客户端手动重试自动开通邮箱（失败态点击重连）
+  socket.on('mail-retry', () => {
+    if (!socket.username) return;
+    triggerSocketMailProvision(socket, socket.username, false);
   });
 
   // 创建频道（支持异步密码哈希）
@@ -1934,7 +2068,7 @@ function generateRoomId() {
   return id;
 }
 
-const PORT = config.port || 6800;
+const PORT = Number(process.env.MR_PORT) || config.port || 6800;
 const HOST = config.host || '0.0.0.0';
 const DOMAIN = config.domain || 'localhost';
 
