@@ -1862,14 +1862,39 @@ io.on('connection', (socket) => {
 
   socket.on('rename-channel', (channelId, newName) => {
     if (!socket.username || typeof channelId !== 'string') return;
+    if (!checkRate(socket, 'rename-channel', 10)) {
+      socket.emit('rename-channel-error', '操作过于频繁，请稍后再试');
+      return;
+    }
     const channel = channels.get(channelId);
-    if (!channel || channel.owner !== socket.username) return;
-    if (!newName || typeof newName !== 'string') return;
+    if (!channel) {
+      socket.emit('rename-channel-error', '频道不存在');
+      return;
+    }
+    // 房主或当前在频道内的成员均可重命名；频道外非房主拒绝并返回明确提示
+    const isOwner = channel.owner === socket.username;
+    const isMember = Boolean(channel.users && channel.users.has(socket.username));
+    if (!isOwner && !isMember) {
+      socket.emit('rename-channel-error', '仅频道房主或频道内成员可重命名');
+      return;
+    }
+    if (!newName || typeof newName !== 'string') {
+      socket.emit('rename-channel-error', '请输入新频道名称');
+      return;
+    }
     const trimmedNewName = newName.trim();
-    if (trimmedNewName.length === 0 || trimmedNewName.length > 30) return;
+    if (trimmedNewName.length === 0) {
+      socket.emit('rename-channel-error', '请输入新频道名称');
+      return;
+    }
+    if (trimmedNewName.length > 30) {
+      socket.emit('rename-channel-error', '频道名称不能超过 30 个字符');
+      return;
+    }
     channel.name = trimmedNewName;
     saveChannels();
     io.emit('channel-updated', serializeChannel(channelId));
+    socket.emit('rename-channel-ok', { channelId, name: trimmedNewName });
   });
 
   socket.on('delete-channel', (channelId) => {

@@ -5875,6 +5875,9 @@ function showContextMenu(channel, x, y) {
 
     // 如果是当前频道，高亮加入按钮
     ctxJoin.style.display = (!currentChannel || currentChannel.id !== channel.id) ? '' : 'none';
+    // 房主或当前在频道内的成员可重命名
+    const canRename = channel.owner === userName || Boolean(currentChannel && currentChannel.id === channel.id);
+    if (ctxRename) ctxRename.style.display = canRename ? '' : 'none';
     // BUGFIX: L1 非房主隐藏删除按钮
     ctxDelete.style.display = (channel.owner === userName) ? '' : 'none';
     // M40: 取消自动删除 — 仅房主 + 频道处于待删除状态（pendingDelete）时显示
@@ -5935,29 +5938,37 @@ document.addEventListener('click', (e) => {
 
 document.addEventListener('scroll', hideContextMenu, true);
 
-// 重命名支持跨频道（从右键菜单触发时）
-confirmRenameBtn.addEventListener('click', (e) => {
+// 重命名支持跨频道（从右键菜单触发时）；以服务端广播为准并支持回车提交与错误反馈
+function submitChannelRename() {
     const target = renameTargetChannel; // BUGFIX: C5 改用闭包变量
     const name = renameChannelInput.value.trim();
     if (!name) {
         showAlert('请输入新频道名称');
         return;
     }
-    if (target) {
-        socket.emit('rename-channel', target.id, name);
-        if (currentChannel && currentChannel.id === target.id) {
-            currentChannel.name = name;
-            currentChannelName.textContent = name;
-        }
-        renameTargetChannel = null;
-    } else if (currentChannel) {
-        socket.emit('rename-channel', currentChannel.id, name);
-        currentChannel.name = name;
-        currentChannelName.textContent = name;
+    if (name.length > 30) {
+        showAlert('频道名称不能超过 30 个字符');
+        return;
     }
-    updateChannelList();
+    const targetId = target ? target.id : (currentChannel ? currentChannel.id : null);
+    if (!targetId) {
+        showAlert('请先加入频道');
+        closeModal(renameModal);
+        return;
+    }
+    socket.emit('rename-channel', targetId, name);
+    renameTargetChannel = null;
     closeModal(renameModal);
-});
+}
+confirmRenameBtn.addEventListener('click', submitChannelRename);
+if (renameChannelInput) {
+    renameChannelInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            submitChannelRename();
+        }
+    });
+}
 
 // BUGFIX: C5 密码模态框事件
 function showPasswordModal(channelName) {
@@ -9075,6 +9086,16 @@ socket.on('channel-created', (channel) => {
         createToken = null;
         joinChannel(channel);
     }
+});
+
+socket.on('rename-channel-ok', (data) => {
+    if (data && data.name && typeof showChatToast === 'function') {
+        showChatToast(`频道已重命名为「${data.name}」`, 'ok', 2000);
+    }
+});
+
+socket.on('rename-channel-error', (msg) => {
+    showAlert(typeof msg === 'string' && msg ? msg : '重命名频道失败');
 });
 
 socket.on('channel-updated', (channel) => {

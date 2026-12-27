@@ -210,6 +210,28 @@ try {
   const bState = obsRoomUsers.find((u) => u.name === userB);
   assert(bState && bState.screenSharing === false, `kick-user cleared stale screenSharing state (${JSON.stringify(bState)})`);
 
+  console.log('\n▶ 7. rename-channel: owner & in-channel member succeed, outsider & >30 chars return rename-channel-error');
+  // UserB is currently in ch2 (owned by UserA) -> allowed to rename
+  const bRenameP = waitEvent(u1.socket, 'channel-updated', (c) => c && c.id === ch2.id && c.name === 'RenamedByMember');
+  const bRenameOkP = waitEvent(u2.socket, 'rename-channel-ok', (d) => d && d.name === 'RenamedByMember');
+  u2.socket.emit('rename-channel', ch2.id, 'RenamedByMember');
+  await Promise.all([bRenameP, bRenameOkP]);
+  assert(true, `In-channel non-owner member can rename channel and receives rename-channel-ok`);
+
+  // UserC leaves ch2 -> outsider trying to rename ch2 must receive rename-channel-error
+  u3.socket.emit('leave-channel');
+  await new Promise((r) => setTimeout(r, 120));
+  const outErrP = waitEvent(u3.socket, 'rename-channel-error');
+  u3.socket.emit('rename-channel', ch2.id, 'OutsiderHijack');
+  const outErr = await outErrP;
+  assert(typeof outErr === 'string' && outErr.includes('仅频道房主或频道内成员'), `Outsider rename rejected with explicit rename-channel-error (${outErr})`);
+
+  // Over-long name (>30 chars) rejected with explicit error
+  const longErrP = waitEvent(u1.socket, 'rename-channel-error');
+  u1.socket.emit('rename-channel', ch2.id, 'A'.repeat(35));
+  const longErr = await longErrP;
+  assert(typeof longErr === 'string' && longErr.includes('30'), `Over-30-char rename rejected with explicit error (${longErr})`);
+
   // Cleanup test channels
   for (const cid of createdChannelIds) {
     u1.socket.emit('delete-channel', cid);
