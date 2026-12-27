@@ -11,7 +11,7 @@ const { io } = require('socket.io-client');
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
-const EXPECTED_VER = process.env.MR_EXPECTED_VERSION || 'v3.13.0';
+const EXPECTED_VER = process.env.MR_EXPECTED_VERSION || 'v3.13.1';
 const REAL_MAIL_API = process.env.MR_REAL_MAIL_API || 'http://127.0.0.1:8890/api/mail';
 const bin = ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable'].find((p) => fs.existsSync(p));
 if (!bin) throw new Error('No chromium binary');
@@ -146,7 +146,7 @@ try {
   s1.emit('login', 'Alice_01');
   const s1Ready = await s1ReadyP;
   assert(
-    s1Ready.email === 'alice_01@onkn.cn' && s1Ready.created === true && s1Ready.webUrl === 'https://onkn.cn/static/mail/?acct=alice_01%40onkn.cn',
+    s1Ready.email === 'alice_01@onkn.cn' && s1Ready.created === true && s1Ready.webUrl === 'https://onkn.cn:8888/static/mail/?acct=alice_01%40onkn.cn',
     `ASCII login "Alice_01" auto-creates alice_01@onkn.cn via Mail API (${JSON.stringify(s1Ready)})`
   );
   assert(
@@ -229,7 +229,7 @@ try {
   });
   assert(
     uiAscii.ver === EXPECTED_VER && uiAscii.visible && uiAscii.text === 'webbob99@onkn.cn' &&
-    uiAscii.href === 'https://onkn.cn/static/mail/?acct=webbob99%40onkn.cn' && uiAscii.target === '_blank' &&
+    uiAscii.href === 'https://onkn.cn:8888/static/mail/?acct=webbob99%40onkn.cn' && uiAscii.target === '_blank' &&
     uiAscii.toastText.includes('webbob99@onkn.cn'),
     `Browser login displays clickable sidebar mailbox pill & creation toast (${JSON.stringify(uiAscii)})`
   );

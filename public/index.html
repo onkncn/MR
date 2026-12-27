@@ -11,6 +11,7 @@
     <link rel="apple-touch-icon" href="icons/icon-192.png">
     <title>语音频道</title>
     <link rel="stylesheet" href="style.css?v=7ce8a121">
+    <link rel="stylesheet" href="remote-control.css?v=3.14.0">
 </head>
 <body>
     <div id="lobby" class="lobby">
@@ -73,13 +74,24 @@
                 <div id="channelList" class="channel-list">
                 </div>
             </div>
+            <!-- v3.14.0: 远程控制入口（用户即设备，可自主开关被控权限） -->
+            <button id="rdSidebarEntryBtn" class="rd-sidebar-entry" type="button" title="远程控制中心与本机被控开关">
+                <div class="rd-sidebar-entry-left">
+                    <span>🖥️</span>
+                    <div style="min-width:0">
+                        <div class="rd-sidebar-entry-title">远程控制</div>
+                        <div id="rdSidebarSub" class="rd-sidebar-entry-sub">点击开通或连接设备</div>
+                    </div>
+                </div>
+                <span id="rdSidebarBadge" class="rd-sidebar-badge">未开启</span>
+            </button>
             <!-- v3.8.0: 侧边栏底栏（实时连接状态 + 版本号，不再悬浮遮挡聊天/画面） -->
             <div class="sidebar-footer">
                 <span id="connStatusIndicator" class="conn-status connected" title="服务器连接状态">
                     <span class="conn-dot"></span>
                     <span id="connStatusText">已连接</span>
                 </span>
-                <span id="appVersionTag" class="sidebar-version-tag">v3.13.0</span>
+                <span id="appVersionTag" class="sidebar-version-tag">v3.13.1</span>
             </div>
         </div>
         
@@ -860,5 +872,6 @@
 
     <script src="/socket.io/socket.io.js"></script>
     <script src="app.js?v=0feb6c52"></script>
+    <script src="remote-control.js?v=3.14.0"></script>
 </body>
 </html>

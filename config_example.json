@@ -32,7 +32,7 @@
     "enabled": true,
     "apiUrl": "http://127.0.0.1:8890/api/mail",
     "domain": "onkn.cn",
-    "webUrl": "https://onkn.cn/static/mail/",
+    "webUrl": "https://onkn.cn:8888/static/mail/",
     "vapidEmail": "mailto:chat@onkn.cn"
   },
   "nukeSecret": "mr-nuke-default"

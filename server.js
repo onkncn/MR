@@ -148,7 +148,7 @@ const mailConfig = {
   enabled: config.mail ? config.mail.enabled !== false : true,
   apiUrl: process.env.MR_MAIL_API_URL || (config.mail && config.mail.apiUrl) || 'http://127.0.0.1:8890/api/mail',
   domain: (config.mail && config.mail.domain) || config.domain || 'onkn.cn',
-  webUrl: (config.mail && config.mail.webUrl) || 'https://onkn.cn/static/mail/',
+  webUrl: (config.mail && config.mail.webUrl) || 'https://onkn.cn:8888/static/mail/',
   timeoutMs: (config.mail && Number(config.mail.timeoutMs)) || 15000
 };
 const provisionedMailboxes = new Set();      // 已确认开通的邮箱地址缓存（免重复触发 docker exec）
@@ -165,7 +165,7 @@ function normalizeMailLocalPart(username) {
 }
 
 function buildMailWebUrl(emailAddr) {
-  const base = String(mailConfig.webUrl || 'https://onkn.cn/static/mail/').replace(/\?.*$/, '');
+  const base = String(mailConfig.webUrl || 'https://onkn.cn:8888/static/mail/').replace(/\?.*$/, '');
   return `${base}?acct=${encodeURIComponent(emailAddr)}`;
 }
 
