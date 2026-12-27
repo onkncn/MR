@@ -1295,12 +1295,135 @@ body {
     position: absolute;
     top: 12px;
     left: 12px;
-    background: rgba(0,0,0,0.7);
+    background: rgba(24, 25, 28, 0.78);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 255, 255, 0.10);
     color: white;
-    padding: 8px 16px;
-    border-radius: 8px;
-    font-size: 14px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 13px;
     font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    max-width: calc(100% - 230px);
+    z-index: 6;
+}
+.screen-share-label-who {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.screen-quality-stats {
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: rgba(235, 238, 244, 0.82);
+    background: rgba(255, 255, 255, 0.08);
+    padding: 2px 7px;
+    border-radius: 999px;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+.screen-quality-stats.hidden {
+    display: none !important;
+}
+.screen-quality-btn {
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: rgba(255, 255, 255, 0.12);
+    color: #f4f5f7;
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    padding: 2px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+    pointer-events: auto;
+    touch-action: manipulation;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+.screen-quality-btn:hover {
+    background: rgba(255, 255, 255, 0.22);
+    border-color: rgba(255, 255, 255, 0.30);
+}
+.screen-quality-btn.hidden {
+    display: none !important;
+}
+
+/* v3.14.0: 共享画质与帧率档位浮层（中性灰毛玻璃，对齐 RemoteDesk 4 档预设） */
+.screen-quality-popover {
+    position: fixed;
+    z-index: 660;
+    width: 248px;
+    max-width: calc(100vw - 24px);
+    padding: 10px;
+    border-radius: 16px;
+    background: rgba(34, 35, 38, 0.94);
+    backdrop-filter: blur(22px);
+    -webkit-backdrop-filter: blur(22px);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.56);
+    color: #f0f1f3;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.screen-quality-popover.hidden {
+    display: none !important;
+}
+.screen-quality-popover-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 2px 4px 6px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    font-size: 12px;
+    font-weight: 600;
+    color: rgba(240, 241, 243, 0.92);
+}
+.screen-quality-popover-codec {
+    font-size: 11px;
+    font-weight: 500;
+    color: rgba(185, 190, 198, 0.85);
+}
+.screen-quality-opt {
+    width: 100%;
+    text-align: left;
+    border: 1px solid transparent;
+    background: rgba(255, 255, 255, 0.04);
+    color: #f0f1f3;
+    border-radius: 11px;
+    padding: 8px 10px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    transition: background 0.14s ease, border-color 0.14s ease;
+}
+.screen-quality-opt:hover {
+    background: rgba(255, 255, 255, 0.10);
+}
+.screen-quality-opt.active {
+    background: rgba(255, 255, 255, 0.14);
+    border-color: rgba(74, 222, 128, 0.45);
+}
+.screen-quality-opt-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12.5px;
+    font-weight: 600;
+}
+.screen-quality-opt-sub {
+    font-size: 11px;
+    color: rgba(180, 185, 194, 0.85);
+}
+@media (max-width: 768px) {
+    .screen-quality-stats {
+        display: none;
+    }
 }
 
 .screen-fullscreen-btn {

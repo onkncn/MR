@@ -1731,6 +1731,8 @@ const participantsContainer = document.getElementById('participantsContainer');
 const screenShareContainer = document.getElementById('screenShareContainer');
 const remoteScreenVideo = document.getElementById('remoteScreenVideo');
 const screenSharingUser = document.getElementById('screenSharingUser');
+const screenQualityStatsEl = document.getElementById('screenQualityStats');
+const screenQualityBtn = document.getElementById('screenQualityBtn');
 const screenFullscreenBtn = document.getElementById('screenFullscreenBtn');
 const screenPipBtn = document.getElementById('screenPipBtn');
 const screenPipPlaceholder = document.getElementById('screenPipPlaceholder');
@@ -6786,6 +6788,7 @@ function showScreenShare(userId) {
         screenShareContainer.classList.add('hidden');
         screenShareContainer.classList.remove('self-preview-paused');
         applyScreenVideoRotation();
+        if (typeof syncScreenQualityControls === 'function') syncScreenQualityControls();
         renderVoiceStage();
         return;
     }
@@ -6797,6 +6800,7 @@ function showScreenShare(userId) {
     screenSharingUser.textContent = userId;
     syncInlinePipStream(userId);
     applyScreenVideoRotation();
+    if (typeof syncScreenQualityControls === 'function') syncScreenQualityControls();
     renderVoiceStage();
 }
 
@@ -6910,6 +6914,7 @@ function showOwnScreenShareStatus() {
     updateParticipantsDisplay();
     updateChannelList();
     updateScreenShareBar();
+    if (typeof syncScreenQualityControls === 'function') syncScreenQualityControls();
 }
 
 // 切换观看某人的屏幕共享
@@ -8340,6 +8345,474 @@ function syncSavedControlButtons() {
 
 syncSavedControlButtons();
 
+// ====== v3.14.0: 借鉴 RemoteDesk 的共享屏幕高分辨率/高刷新率优化引擎 ======
+// 1) 4 档画质/帧率预设（流畅 720p60 / 高清 1080p60·8M / 电竞 1080p60·14M / 原画 4K60·20M）
+// 2) SDP 视频段 b=AS / b=TIAS / x-google-min/start/max-bitrate 注入（突破 WebRTC 初期 300kbps 压糊）
+// 3) H.264 GPU 硬编硬解优先（AV1/VP9 次之，VP8 兜底）
+// 4) RTCRtpSender 锁定 scaleResolutionDownBy=1.0 + degradationPreference + high priority + 晚加入成员同步
+// 5) 共享中无感热切档位 + getStats() 实时分辨率/FPS/码率/RTT 状态条
+const SCREEN_SHARE_PRESET_KEY = 'mr_screen_share_preset_v1';
+const SCREEN_SHARE_PRESETS = {
+    smooth: {
+        key: 'smooth',
+        shortLabel: '720p60',
+        title: '流畅高帧',
+        desc: '720p · 60fps · 4 Mbps（优先帧率）',
+        maxWidth: 1280,
+        maxHeight: 720,
+        fps: 60,
+        bitrateKbps: 4000,
+        degradationPreference: 'maintain-framerate',
+        contentHint: 'motion'
+    },
+    balanced: {
+        key: 'balanced',
+        shortLabel: '1080p60',
+        title: '高清高帧',
+        desc: '1080p · 60fps · 8 Mbps（清晰均衡）',
+        maxWidth: 1920,
+        maxHeight: 1080,
+        fps: 60,
+        bitrateKbps: 8000,
+        degradationPreference: 'maintain-resolution',
+        contentHint: 'detail'
+    },
+    gaming: {
+        key: 'gaming',
+        shortLabel: '1080p60·14M',
+        title: '电竞高码',
+        desc: '1080p · 60fps · 14 Mbps（丝滑低拖影）',
+        maxWidth: 1920,
+        maxHeight: 1080,
+        fps: 60,
+        bitrateKbps: 14000,
+        degradationPreference: 'maintain-framerate',
+        contentHint: 'motion'
+    },
+    ultra: {
+        key: 'ultra',
+        shortLabel: '原画4K60',
+        title: '原画超清',
+        desc: '原生/4K · 60fps · 20 Mbps（极致文字锐度）',
+        maxWidth: 3840,
+        maxHeight: 2160,
+        fps: 60,
+        bitrateKbps: 20000,
+        degradationPreference: 'maintain-resolution',
+        contentHint: 'detail'
+    }
+};
+
+let activeScreenPresetKey = (() => {
+    try {
+        const saved = localStorage.getItem(SCREEN_SHARE_PRESET_KEY);
+        if (saved && SCREEN_SHARE_PRESETS[saved]) return saved;
+    } catch (e) {}
+    return 'balanced';
+})();
+
+let screenQualityPopoverEl = null;
+let screenQualityStatsTimer = null;
+let screenStatsLastBytes = 0;
+let screenStatsLastTs = 0;
+let screenStatsLastPeer = null;
+let activeVideoCodecLabel = '';
+
+function getActiveScreenSharePreset() {
+    return SCREEN_SHARE_PRESETS[activeScreenPresetKey] || SCREEN_SHARE_PRESETS.balanced;
+}
+
+// 仅修改 m=video 段码率（绝不触碰 m=audio 的 Opus fmtp），防止浏览器按 300~500kbps 起步压糊画面
+function boostVideoSdpBitrate(sdp, maxKbps) {
+    if (!sdp || typeof sdp !== 'string') return sdp;
+    const clampedMax = Math.max(2000, Math.min(30000, Math.round(Number(maxKbps) || 8000)));
+    const startKbps = Math.max(2000, Math.round(clampedMax * 0.85));
+    const minKbps = Math.max(1500, Math.round(clampedMax * 0.5));
+    const lines = sdp.split(/\r?\n/);
+    const out = [];
+    let inVideo = false;
+    let addedBandwidth = false;
+
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (line.startsWith('m=video')) {
+            inVideo = true;
+            addedBandwidth = false;
+            out.push(line);
+            continue;
+        }
+        if (line.startsWith('m=')) {
+            inVideo = false;
+            out.push(line);
+            continue;
+        }
+        if (inVideo && (line.startsWith('b=AS:') || line.startsWith('b=TIAS:'))) {
+            continue; // 替换旧带宽行，防止重复叠加
+        }
+        if (inVideo && line.startsWith('c=IN ') && !addedBandwidth) {
+            out.push(line);
+            out.push(`b=AS:${clampedMax}`);
+            out.push(`b=TIAS:${clampedMax * 1000}`);
+            addedBandwidth = true;
+            continue;
+        }
+        if (inVideo && line.startsWith('a=fmtp:')) {
+            const cleaned = line
+                .replace(/;?\s*x-google-(?:min|start|max)-bitrate=\d+/g, '')
+                .replace(/;+$/, '');
+            const sep = cleaned.includes(' ') ? ';' : ' ';
+            out.push(`${cleaned}${sep}x-google-min-bitrate=${minKbps};x-google-start-bitrate=${startKbps};x-google-max-bitrate=${clampedMax}`);
+            continue;
+        }
+        out.push(line);
+    }
+    return out.join('\r\n');
+}
+
+// 优先选择 H.264 硬件编解码（优先 High Profile），其次 AV1/VP9，兜底 VP8
+function preferHardwareVideoCodecs(pc) {
+    if (!pc || typeof pc.getTransceivers !== 'function') return;
+    try {
+        const caps = (typeof RTCRtpSender !== 'undefined' && RTCRtpSender.getCapabilities)
+            ? RTCRtpSender.getCapabilities('video')
+            : null;
+        if (!caps || !Array.isArray(caps.codecs) || caps.codecs.length === 0) return;
+
+        const scoreCodec = (c) => {
+            const mime = String(c.mimeType || '').toLowerCase();
+            const fmtp = String(c.sdpFmtpLine || '').toLowerCase();
+            if (mime === 'video/h264') {
+                if (fmtp.includes('profile-level-id=6400')) return 100; // H.264 High Profile
+                if (fmtp.includes('profile-level-id=42e0')) return 95;  // Constrained Baseline
+                return 90;
+            }
+            if (mime === 'video/av1') return 80;
+            if (mime === 'video/vp9') return 75;
+            if (mime === 'video/vp8') return 60;
+            return 10; // rtx / red / ulpfec 保留在后
+        };
+
+        const sorted = [...caps.codecs].sort((a, b) => scoreCodec(b) - scoreCodec(a));
+        pc.getTransceivers().forEach((tr) => {
+            const isVideo = tr.sender?.track?.kind === 'video' || tr.receiver?.track?.kind === 'video';
+            if (isVideo && typeof tr.setCodecPreferences === 'function') {
+                try { tr.setCodecPreferences(sorted); } catch (e) {}
+            }
+        });
+    } catch (e) {}
+}
+
+// 对指定 PeerConnection 的视频 Sender 下发完整高画质/高帧率编码参数
+async function applyVideoSenderEncodingParams(pc, preset = getActiveScreenSharePreset()) {
+    if (!pc || typeof pc.getSenders !== 'function') return false;
+    const vSender = pc.getSenders().find((s) => s.track && s.track.kind === 'video');
+    if (!vSender || typeof vSender.getParameters !== 'function' || typeof vSender.setParameters !== 'function') {
+        return false;
+    }
+    try {
+        const params = vSender.getParameters();
+        if (!params.encodings || params.encodings.length === 0) {
+            params.encodings = [{}];
+        }
+        params.degradationPreference = preset.degradationPreference || 'maintain-resolution';
+        const enc = params.encodings[0];
+        enc.maxBitrate = (preset.bitrateKbps || 8000) * 1000;
+        enc.maxFramerate = preset.fps || 60;
+        enc.scaleResolutionDownBy = 1.0;
+        enc.priority = 'high';
+        enc.networkPriority = 'high';
+        try {
+            await vSender.setParameters(params);
+            return true;
+        } catch (extErr) {
+            // 部分浏览器不支持 priority / networkPriority 或 degradationPreference，回退核心参数
+            delete enc.priority;
+            delete enc.networkPriority;
+            try {
+                await vSender.setParameters(params);
+                return true;
+            } catch (_) {
+                delete params.degradationPreference;
+                await vSender.setParameters(params);
+                return true;
+            }
+        }
+    } catch (err) {
+        console.warn('[ScreenQuality] setParameters 失败:', err && err.message ? err.message : err);
+        return false;
+    }
+}
+
+function closeScreenQualityPopover() {
+    if (screenQualityPopoverEl) {
+        screenQualityPopoverEl.classList.add('hidden');
+    }
+}
+
+function renderScreenQualityPopover() {
+    if (!screenQualityPopoverEl) return;
+    const cur = getActiveScreenSharePreset();
+    screenQualityPopoverEl.innerHTML = '';
+
+    const head = document.createElement('div');
+    head.className = 'screen-quality-popover-head';
+    head.innerHTML = `<span>共享画质与刷新率</span><span class="screen-quality-popover-codec">${activeVideoCodecLabel || 'H.264 优先'}</span>`;
+    screenQualityPopoverEl.appendChild(head);
+
+    Object.values(SCREEN_SHARE_PRESETS).forEach((p) => {
+        const opt = document.createElement('button');
+        opt.type = 'button';
+        opt.className = 'screen-quality-opt' + (p.key === cur.key ? ' active' : '');
+        opt.dataset.preset = p.key;
+        opt.innerHTML = `
+            <div class="screen-quality-opt-top">
+                <span>${p.title}</span>
+                <span>${p.key === cur.key ? '✓ ' : ''}${p.shortLabel}</span>
+            </div>
+            <div class="screen-quality-opt-sub">${p.desc}</div>
+        `;
+        opt.addEventListener('click', (e) => {
+            e.stopPropagation();
+            setScreenSharePreset(p.key);
+            closeScreenQualityPopover();
+        });
+        screenQualityPopoverEl.appendChild(opt);
+    });
+}
+
+function openScreenQualityPopover(anchorEl) {
+    if (!screenQualityPopoverEl) {
+        screenQualityPopoverEl = document.createElement('div');
+        screenQualityPopoverEl.id = 'screenQualityPopover';
+        screenQualityPopoverEl.className = 'screen-quality-popover hidden';
+        screenQualityPopoverEl.setAttribute('role', 'dialog');
+        screenQualityPopoverEl.setAttribute('aria-label', '共享画质与帧率');
+        screenQualityPopoverEl.addEventListener('click', (e) => e.stopPropagation());
+        screenQualityPopoverEl.addEventListener('pointerdown', (e) => e.stopPropagation());
+        document.body.appendChild(screenQualityPopoverEl);
+    }
+    const isOpen = !screenQualityPopoverEl.classList.contains('hidden');
+    if (isOpen) {
+        closeScreenQualityPopover();
+        return;
+    }
+    renderScreenQualityPopover();
+    screenQualityPopoverEl.classList.remove('hidden');
+
+    const anchor = anchorEl || screenQualityBtn;
+    if (anchor) {
+        const r = anchor.getBoundingClientRect();
+        const pw = 248;
+        const left = Math.max(12, Math.min(window.innerWidth - pw - 12, r.left));
+        const top = Math.min(window.innerHeight - 260, r.bottom + 8);
+        screenQualityPopoverEl.style.left = `${Math.round(left)}px`;
+        screenQualityPopoverEl.style.top = `${Math.round(Math.max(12, top))}px`;
+    }
+}
+
+document.addEventListener('pointerdown', (e) => {
+    if (screenQualityPopoverEl && !screenQualityPopoverEl.classList.contains('hidden')) {
+        if (!e.target.closest('#screenQualityPopover') && !e.target.closest('#screenQualityBtn')) {
+            closeScreenQualityPopover();
+        }
+    }
+});
+
+async function setScreenSharePreset(presetKey, opts = {}) {
+    if (!SCREEN_SHARE_PRESETS[presetKey]) return;
+    const prev = getActiveScreenSharePreset();
+    activeScreenPresetKey = presetKey;
+    try { localStorage.setItem(SCREEN_SHARE_PRESET_KEY, presetKey); } catch (e) {}
+    const preset = getActiveScreenSharePreset();
+    syncScreenQualityControls();
+
+    if (screenSharing && screenStream) {
+        const vt = screenStream.getVideoTracks()[0];
+        if (vt) {
+            try { vt.contentHint = preset.contentHint || 'detail'; } catch (e) {}
+            if (!isIOS() && typeof vt.applyConstraints === 'function') {
+                try {
+                    await vt.applyConstraints({
+                        width: { ideal: preset.maxWidth },
+                        height: { ideal: preset.maxHeight },
+                        frameRate: { ideal: preset.fps, max: preset.fps }
+                    });
+                } catch (e) {
+                    console.warn('[ScreenQuality] applyConstraints 回退:', e && e.message ? e.message : e);
+                }
+            }
+        }
+        const needRenegotiate = opts.renegotiate || preset.bitrateKbps > prev.bitrateKbps;
+        for (const [peerId, pc] of peerConnections.entries()) {
+            preferHardwareVideoCodecs(pc);
+            await applyVideoSenderEncodingParams(pc, preset);
+            if (needRenegotiate) {
+                renegotiate(pc, peerId).catch((e) => console.warn('[ScreenQuality] renegotiate:', e && e.message ? e.message : e));
+            }
+        }
+        if (!opts.silent && typeof showChatToast === 'function') {
+            showChatToast(`已切换共享画质：${preset.title}（${preset.shortLabel}）`, 'ok', 2200);
+        }
+    } else if (!opts.silent && typeof showChatToast === 'function') {
+        showChatToast(`默认共享画质已设为：${preset.title}（${preset.shortLabel}）`, 'info', 2000);
+    }
+}
+
+function stopScreenQualityStatsLoop() {
+    if (screenQualityStatsTimer) {
+        clearInterval(screenQualityStatsTimer);
+        screenQualityStatsTimer = null;
+    }
+    screenStatsLastBytes = 0;
+    screenStatsLastTs = 0;
+    screenStatsLastPeer = null;
+    if (screenQualityStatsEl) {
+        screenQualityStatsEl.textContent = '';
+        screenQualityStatsEl.classList.add('hidden');
+    }
+}
+
+async function sampleScreenQualityStatsOnce() {
+    if (!screenQualityStatsEl) return;
+    const containerVisible = screenShareContainer && !screenShareContainer.classList.contains('hidden');
+    if (!containerVisible && !screenSharing) {
+        stopScreenQualityStatsLoop();
+        return;
+    }
+
+    let w = 0;
+    let h = 0;
+    let fps = 0;
+    let kbps = 0;
+    let rtt = null;
+    let codecName = '';
+
+    // 确定目标 PeerConnection（观看他人读 inbound-rtp；自己共享读 outbound-rtp）
+    const isViewingRemote = Boolean(viewingScreenOf && viewingScreenOf !== userName);
+    let targetPeer = null;
+    let pc = null;
+    if (isViewingRemote) {
+        targetPeer = viewingScreenOf;
+        pc = peerConnections.get(viewingScreenOf) || null;
+    } else if (screenSharing) {
+        for (const [pid, p] of peerConnections.entries()) {
+            if (p && p.connectionState !== 'closed') {
+                targetPeer = pid;
+                pc = p;
+                break;
+            }
+        }
+    }
+
+    if (targetPeer !== screenStatsLastPeer) {
+        screenStatsLastPeer = targetPeer;
+        screenStatsLastBytes = 0;
+        screenStatsLastTs = 0;
+    }
+
+    if (pc && typeof pc.getStats === 'function') {
+        try {
+            const stats = await pc.getStats();
+            const codecs = new Map();
+            let activeRtp = null;
+            let activePair = null;
+            stats.forEach((r) => {
+                if (r.type === 'codec') codecs.set(r.id, r);
+                if (r.type === 'candidate-pair' && (r.nominated || r.state === 'succeeded')) {
+                    if (!activePair || r.nominated) activePair = r;
+                }
+                if (isViewingRemote && r.type === 'inbound-rtp' && r.kind === 'video') {
+                    activeRtp = r;
+                } else if (!isViewingRemote && r.type === 'outbound-rtp' && r.kind === 'video') {
+                    activeRtp = r;
+                }
+            });
+            if (activeRtp) {
+                w = activeRtp.frameWidth || 0;
+                h = activeRtp.frameHeight || 0;
+                fps = Math.round(activeRtp.framesPerSecond || 0);
+                const bytes = isViewingRemote ? (activeRtp.bytesReceived || 0) : (activeRtp.bytesSent || 0);
+                const now = activeRtp.timestamp || Date.now();
+                if (screenStatsLastTs > 0 && now > screenStatsLastTs && bytes >= screenStatsLastBytes) {
+                    kbps = Math.round(((bytes - screenStatsLastBytes) * 8) / (now - screenStatsLastTs));
+                }
+                screenStatsLastBytes = bytes;
+                screenStatsLastTs = now;
+                if (activeRtp.codecId && codecs.has(activeRtp.codecId)) {
+                    const mime = String(codecs.get(activeRtp.codecId).mimeType || '');
+                    codecName = mime.replace(/^video\//i, '').toUpperCase();
+                }
+            }
+            if (activePair && typeof activePair.currentRoundTripTime === 'number') {
+                rtt = Math.max(1, Math.round(activePair.currentRoundTripTime * 1000));
+            }
+        } catch (e) {}
+    }
+
+    // 兜底：从本地 video 元素或本地屏幕轨道读取分辨率与帧率
+    if ((!w || !h) && remoteScreenVideo && remoteScreenVideo.videoWidth > 0) {
+        w = remoteScreenVideo.videoWidth;
+        h = remoteScreenVideo.videoHeight;
+    }
+    if ((!w || !h || !fps) && !isViewingRemote && screenSharing && screenStream) {
+        const vt = screenStream.getVideoTracks()[0];
+        const st = vt && typeof vt.getSettings === 'function' ? vt.getSettings() : null;
+        if (st) {
+            if (!w && st.width) w = Math.round(st.width);
+            if (!h && st.height) h = Math.round(st.height);
+            if (!fps && st.frameRate) fps = Math.round(st.frameRate);
+        }
+    }
+
+    if (codecName) activeVideoCodecLabel = codecName;
+    const parts = [];
+    if (w && h) parts.push(`${w}×${h}`);
+    if (fps > 0) parts.push(`${fps} fps`);
+    if (kbps > 0) {
+        parts.push(kbps >= 1000 ? `${(kbps / 1000).toFixed(1)} Mbps` : `${kbps} kbps`);
+    }
+    if (rtt !== null) parts.push(`${rtt} ms`);
+    if (codecName) parts.push(codecName);
+
+    if (parts.length > 0) {
+        screenQualityStatsEl.textContent = parts.join(' · ');
+        screenQualityStatsEl.classList.remove('hidden');
+    } else {
+        screenQualityStatsEl.classList.add('hidden');
+    }
+}
+
+function startScreenQualityStatsLoop() {
+    if (screenQualityStatsTimer) return;
+    sampleScreenQualityStatsOnce();
+    screenQualityStatsTimer = setInterval(sampleScreenQualityStatsOnce, 1000);
+}
+
+function syncScreenQualityControls() {
+    const preset = getActiveScreenSharePreset();
+    if (screenQualityBtn) {
+        screenQualityBtn.textContent = preset.shortLabel;
+        screenQualityBtn.title = `共享画质：${preset.title}（${preset.desc}），点击切换`;
+        screenQualityBtn.classList.toggle('hidden', !screenSharing);
+    }
+    if (!screenSharing) {
+        closeScreenQualityPopover();
+        activeVideoCodecLabel = '';
+    }
+    const containerVisible = screenShareContainer && !screenShareContainer.classList.contains('hidden');
+    if (containerVisible && (viewingScreenOf || screenSharing)) {
+        startScreenQualityStatsLoop();
+    } else {
+        stopScreenQualityStatsLoop();
+    }
+}
+
+if (screenQualityBtn) {
+    bindInstantTap(screenQualityBtn, () => {
+        openScreenQualityPopover(screenQualityBtn);
+    });
+}
+
 function updateScreenShareButton() {
     const btn = toggleScreenShareBtn.querySelector('svg');
     
@@ -8384,6 +8857,7 @@ async function startScreenShare() {
             return;
         }
 
+        const preset = getActiveScreenSharePreset();
         let constraints = {
             video: true,
             audio: true  // 请求屏幕音频（需要选择"标签页"共享才能捕获声音）
@@ -8392,13 +8866,12 @@ async function startScreenShare() {
         if (!iOS) {
             constraints.video = {
                 cursor: 'always',
-                // 按用户指令：优先整个屏幕共享（原 M18 时代 browser/标签页优先策略反转）。
-                // spec 约束只是预选提示、不限制用户选择 —— 选择器里仍可自选窗口/标签页
+                // 按用户指令：优先整个屏幕共享；分辨率与帧率按 RemoteDesk 风格画质预设动态申请（支持至 4K/60fps）
                 displaySurface: 'monitor',
                 monitorTypeSurfaces: 'include',  // 明确提供"整个屏幕"选项（不支持的浏览器忽略此键）
-                width: { ideal: 1920 },
-                height: { ideal: 1080 },
-                frameRate: { ideal: 60, max: 60 }
+                width: { ideal: preset.maxWidth },
+                height: { ideal: preset.maxHeight },
+                frameRate: { ideal: preset.fps, max: preset.fps }
             };
         }
         
@@ -8439,39 +8912,30 @@ async function startScreenShare() {
         }
         
         console.log('视频轨道:', videoTracks[0]);
-        try { videoTracks[0].contentHint = 'detail'; } catch (e) {}
+        try { videoTracks[0].contentHint = preset.contentHint || 'detail'; } catch (e) {}
         
         screenSharing = true;
         updateScreenShareButton();
         updateParticipantsDisplay();
         
         peerConnections.forEach((pc, peerId) => {
-            // 发送屏幕视频
+            // 发送屏幕视频 + H.264 硬件编解码优先 + 高码率/高帧率编码参数
             const videoSender = pc.getSenders().find(s => s.track?.kind === 'video');
             if (videoSender) {
                 console.log('替换已有的视频轨道');
                 videoSender.replaceTrack(videoTracks[0]).then(() => {
+                    preferHardwareVideoCodecs(pc);
+                    applyVideoSenderEncodingParams(pc, preset);
                     // BUGFIX: B1 renegotiate 错误处理
                     renegotiate(pc, peerId).catch(e => console.warn('[WebRTC] renegotiate:', e.message || e));
                 }).catch(e => console.warn('[WebRTC] replaceTrack:', e.message || e));
             } else {
                 console.log('添加新的视频轨道');
                 pc.addTrack(videoTracks[0], screenStream);
+                preferHardwareVideoCodecs(pc);
+                applyVideoSenderEncodingParams(pc, preset);
                 // BUGFIX: B1 renegotiate 错误处理
                 renegotiate(pc, peerId).catch(e => console.warn('[WebRTC] renegotiate:', e.message || e));
-            }
-            // 设置视频编码码率上限，提高画质
-            const vSender = pc.getSenders().find(s => s.track?.kind === 'video');
-            if (vSender) {
-                const params = vSender.getParameters();
-                if (!params.encodings || params.encodings.length === 0) {
-                    params.encodings = [{}];
-                }
-                params.encodings[0].maxBitrate = 4_000_000; // 4Mbps
-                params.encodings[0].maxFramerate = 60;
-                vSender.setParameters(params).catch(e =>
-                    console.warn('设置视频码率失败:', e)
-                );
             }
         });
         
@@ -8560,6 +9024,8 @@ async function stopScreenShare() {
     
     screenSharing = false;
     selfScreenPreviewEnabled = false;
+    closeScreenQualityPopover();
+    syncScreenQualityControls();
     updateScreenShareButton();
     updateParticipantsDisplay();
     updateScreenShareBar();
@@ -8609,20 +9075,14 @@ function createPeerConnection(remoteUserName) {
         pc.addTransceiver('audio', { direction: 'sendrecv' });
     }
     
-    if (localStream) {
-        if (screenSharing && screenStream) {
-            pc.addTrack(screenStream.getVideoTracks()[0], screenStream);
-            // 设置视频编码码率
-            const vSender = pc.getSenders().find(s => s.track?.kind === 'video');
-            if (vSender) {
-                const p = vSender.getParameters();
-                if (!p.encodings || p.encodings.length === 0) p.encodings = [{}];
-                p.encodings[0].maxBitrate = 4_000_000;
-                p.encodings[0].maxFramerate = 60;
-                vSender.setParameters(p).catch(e => console.warn('[WebRTC] setParameters:', e.message || e));
-            }
-            // 屏幕音频已通过 audioMixDest 混合到单条音轨中，无需单独发送
+    if (screenSharing && screenStream) {
+        const vt = screenStream.getVideoTracks()[0];
+        if (vt) {
+            pc.addTrack(vt, screenStream);
+            preferHardwareVideoCodecs(pc);
+            applyVideoSenderEncodingParams(pc, getActiveScreenSharePreset());
         }
+        // 屏幕音频已通过 audioMixDest 混合到单条音轨中，无需单独发送
     }
     
     pc.onicecandidate = (event) => {
@@ -8805,10 +9265,17 @@ async function createOfferAndSend(pc, remoteUserName) {
             console.log('[createOfferAndSend] createOffer 期间状态变化，放弃发送过期 offer');
             return;
         }
-        await pc.setLocalDescription(offer);
+        const preset = getActiveScreenSharePreset();
+        const targetKbps = screenSharing ? preset.bitrateKbps : Math.max(20000, preset.bitrateKbps);
+        const boostedSdp = boostVideoSdpBitrate(offer.sdp, targetKbps);
+        try {
+            await pc.setLocalDescription({ type: offer.type, sdp: boostedSdp });
+        } catch (_) {
+            await pc.setLocalDescription(offer);
+        }
         
         socket.emit('offer', {
-            sdp: offer,
+            sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp },
             from: userName,
             to: remoteUserName
         });
@@ -8839,9 +9306,16 @@ async function renegotiate(pc, remoteUserName) {
         const senders = pc.getSenders().map(s => s.track ? s.track.kind + ':' + s.track.id.substring(0,8) : 'null');
         console.log('[renegotiate] peer:', remoteUserName, 'senders:', senders);
         const offer = await pc.createOffer();
-        await pc.setLocalDescription(offer);
+        const preset = getActiveScreenSharePreset();
+        const targetKbps = screenSharing ? preset.bitrateKbps : Math.max(20000, preset.bitrateKbps);
+        const boostedSdp = boostVideoSdpBitrate(offer.sdp, targetKbps);
+        try {
+            await pc.setLocalDescription({ type: offer.type, sdp: boostedSdp });
+        } catch (_) {
+            await pc.setLocalDescription(offer);
+        }
         socket.emit('offer', {
-            sdp: offer,
+            sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp },
             from: userName,
             to: remoteUserName
         });
@@ -9274,10 +9748,17 @@ socket.on('offer', async (data) => {
         // BUGFIX: H3 remoteDescription 就绪后刷新 ICE 候选队列
         await flushPendingCandidates(data.from);
         const answer = await pc.createAnswer();
-        await pc.setLocalDescription(answer);
+        // v3.14.0: 观看端 Answer 同样在 m=video 段注入高码率（>=20M），防止接收端压低共享者画质
+        const ansMaxKbps = screenSharing ? getActiveScreenSharePreset().bitrateKbps : Math.max(20000, getActiveScreenSharePreset().bitrateKbps);
+        const boostedAnsSdp = boostVideoSdpBitrate(answer.sdp, ansMaxKbps);
+        try {
+            await pc.setLocalDescription({ type: answer.type, sdp: boostedAnsSdp });
+        } catch (_) {
+            await pc.setLocalDescription(answer);
+        }
 
         socket.emit('answer', {
-            sdp: answer,
+            sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp },
             from: userName,
             to: data.from
         });

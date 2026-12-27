@@ -11,7 +11,7 @@ const { io } = require('socket.io-client');
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
-const EXPECTED_VER = process.env.MR_EXPECTED_VERSION || 'v3.13.2';
+const EXPECTED_VER = process.env.MR_EXPECTED_VERSION || 'v3.14.0';
 const REAL_MAIL_API = process.env.MR_REAL_MAIL_API || 'http://127.0.0.1:8890/api/mail';
 const bin = ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable'].find((p) => fs.existsSync(p));
 if (!bin) throw new Error('No chromium binary');

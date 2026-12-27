@@ -10,7 +10,7 @@
     <link rel="manifest" href="manifest.webmanifest">
     <link rel="apple-touch-icon" href="icons/icon-192.png">
     <title>语音频道</title>
-    <link rel="stylesheet" href="style.css?v=7ce8a121">
+    <link rel="stylesheet" href="style.css?v=b6af08e4">
 </head>
 <body>
     <div id="lobby" class="lobby">
@@ -79,7 +79,7 @@
                     <span class="conn-dot"></span>
                     <span id="connStatusText">已连接</span>
                 </span>
-                <span id="appVersionTag" class="sidebar-version-tag">v3.13.2</span>
+                <span id="appVersionTag" class="sidebar-version-tag">v3.14.0</span>
             </div>
         </div>
         
@@ -222,7 +222,9 @@
                                 </svg>
                             </div>
                             <div class="screen-share-label">
-                                <span id="screenSharingUser">用户</span> 的屏幕
+                                <span class="screen-share-label-who"><span id="screenSharingUser">用户</span> 的屏幕</span>
+                                <span id="screenQualityStats" class="screen-quality-stats hidden" title="实时分辨率 · 帧率 · 码率 · 延迟"></span>
+                                <button id="screenQualityBtn" class="screen-quality-btn hidden" type="button" title="切换共享画质与帧率" aria-label="切换共享画质与帧率">1080p60</button>
                             </div>
                             <button id="screenStopViewBtn" class="screen-stop-view-btn" title="停止观看（释放资源）">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -859,6 +861,6 @@
     </div>
 
     <script src="/socket.io/socket.io.js"></script>
-    <script src="app.js?v=00d28160"></script>
+    <script src="app.js?v=b32eeea5"></script>
 </body>
 </html>
