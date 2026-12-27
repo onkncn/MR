@@ -7,7 +7,7 @@ const { io } = require('socket.io-client');
 
 const URL = (process.env.MR_URL || 'https://localhost:6800/').replace(/\/?$/, '/');
 const SOCKET_URL = URL.replace(/\/$/, '');
-const EXPECTED_VER = process.env.MR_EXPECTED_VERSION || 'v3.14.0';
+const EXPECTED_VER = process.env.MR_EXPECTED_VERSION || 'v3.14.1';
 const bin = ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable'].find((p) => fs.existsSync(p));
 if (!bin) throw new Error('No chromium binary');
 
